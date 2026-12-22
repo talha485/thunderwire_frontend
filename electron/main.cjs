@@ -4,19 +4,61 @@
 //
 // .cjs because package.json has "type": "module" and this file uses require().
 
-const { app, BrowserWindow } = require("electron");
+const { app, BrowserWindow, ipcMain } = require("electron");
 const path = require("path");
+const { UCPClient } = require("./ucp/engine.cjs");
+const { encodeMessage } = require("./ucp/message.cjs");
 
 const DEV_URL = "http://127.0.0.1:5173"; // must match vite.config.js server.host/port
 
 // --instance=A  ->  "A".  Defaults to "A" when not given.
-const instance =
-  (process.argv.find((a) => a.startsWith("--instance=")) || "--instance=A").split("=")[1];
+const option = (name, fallback) =>
+  process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) || fallback;
+
+const instance = option("instance", "A");
+const UCP_HOST = option("ucp-host", "127.0.0.1");
+const UCP_PORT = Number(option("ucp-port", "9000")); // must match run_ucp_server --port
 
 // userData is where Chromium keeps localStorage, cookies, cache. Each
 // instance gets its own folder, so A's token never collides with B's.
 // Must be set BEFORE app is ready.
 app.setPath("userData", path.join(app.getPath("appData"), `thunderwire-${instance}`));
+
+// ---- UCP ------------------------------------------------------------------
+// The page cannot open UDP sockets, so the main process does it. preload.cjs
+// exposes only the three functions below to the page.
+
+const ucp = new UCPClient();
+let started; // promise; the socket opens on first use
+
+function startUcp() {
+  started ??= ucp.start(UCP_HOST, UCP_PORT).catch((err) => {
+    started = undefined; // try again on the next send
+    throw err;
+  });
+  return started;
+}
+
+ipcMain.handle("ucp:send", async (_event, { msgId, token, recipientId, text }) => {
+  try {
+    const payload = encodeMessage({ token, recipientId, text });
+    await startUcp();
+    return await ucp.send(payload, msgId);
+  } catch (err) {
+    return { status: "error", msgId, attempts: 0, error: err.message };
+  }
+});
+
+ipcMain.handle("ucp:settings", () => ({
+  server: `${UCP_HOST}:${UCP_PORT}`,
+  timeoutMs: ucp.timeoutMs,
+  maxRetries: ucp.maxRetries,
+  lossRate: ucp.loss.rate,
+}));
+
+ipcMain.handle("ucp:set-loss-rate", (_event, rate) => {
+  ucp.loss.rate = rate;
+});
 
 function createWindow() {
   const win = new BrowserWindow({
@@ -30,6 +72,7 @@ function createWindow() {
     webPreferences: {
       contextIsolation: true, // renderer cannot touch Node (safe default)
       nodeIntegration: false,
+      preload: path.join(__dirname, "preload.cjs"),
     },
   });
 

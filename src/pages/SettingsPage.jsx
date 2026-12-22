@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import Logo from "../components/Logo";
 import Avatar from "../components/Avatar";
 import ToggleSwitch from "../components/ToggleSwitch";
@@ -23,7 +23,17 @@ function SettingsPage({ navigate }) {
   const [messageNotifications, setMessageNotifications] = useState(true);
   const [soundAlerts, setSoundAlerts] = useState(false);
   const [showPreview, setShowPreview] = useState(true);
-  const [tlsEncryption] = useState(true); // Always on - cannot be changed
+
+  // Real values from the UCP client in the Electron main process
+  const [ucp, setUcp] = useState(null);
+  useEffect(() => {
+    window.ucp?.getSettings().then(setUcp);
+  }, []);
+
+  const changeLossRate = async (rate) => {
+    await window.ucp.setLossRate(rate);
+    setUcp(await window.ucp.getSettings());
+  };
 
   const pageStyle = {
     display: "flex",
@@ -223,15 +233,31 @@ function SettingsPage({ navigate }) {
 
         {/* PROTOCOL section */}
         <SettingsSectionCard title="PROTOCOL (UCP)" style={{ marginTop: "20px" }}>
-          <SettingsToggleRow
-            title="TLS 1.3 encryption"
-            description="Always on — cannot be disabled"
-            isOn={tlsEncryption}
-            onChange={() => {}} // disabled - can't turn off
-            disabled={true}
-          />
-          <SettingsTextRow title="Retransmit timeout" value="500ms" />
-          <SettingsTextRow title="Max retries" value="5 attempts" isLast={true} />
+          {ucp ? (
+            <>
+              <SettingsTextRow title="Server" value={`${ucp.server} (UDP)`} />
+              <SettingsTextRow title="Encryption" value="Not active yet" />
+              <SettingsTextRow title="Retransmit timeout" value={`${ucp.timeoutMs / 1000} s`} />
+              <SettingsTextRow title="Max retries" value={ucp.maxRetries} />
+              <SettingsTextRow
+                title="Simulated packet loss"
+                value={
+                  <select
+                    aria-label="Simulated packet loss"
+                    value={ucp.lossRate}
+                    onChange={(e) => changeLossRate(Number(e.target.value))}
+                  >
+                    {[0, 0.05, 0.1, 0.2, 0.3, 0.5, 1].map((rate) => (
+                      <option key={rate} value={rate}>{Math.round(rate * 100)}%</option>
+                    ))}
+                  </select>
+                }
+                isLast={true}
+              />
+            </>
+          ) : (
+            <SettingsTextRow title="UCP" value="Only in the desktop app" isLast={true} />
+          )}
         </SettingsSectionCard>
       </div>
     </div>

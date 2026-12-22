@@ -9,7 +9,7 @@
     "preview": "vite preview",
     "app:a": "electron . --instance=A",
     "app:b": "electron . --instance=B",
-    "test:ucp": "node --test \"electron/ucp/*.test.cjs\""
+    "test:ucp": "node --test \"electron/ucp/*.test.cjs\" \"src/*.test.js\""
   },
   "dependencies": {
     "react": "^18.3.1",

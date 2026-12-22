@@ -2,7 +2,8 @@ import { useState, useEffect, useRef } from "react";
 import Sidebar from "../components/Sidebar";
 import Avatar from "../components/Avatar";
 import ErrorBanner from "../components/ErrorBanner";
-import { listUsers, getHistory, sendMessage, getCurrentUser, getToken } from "../api";
+import { listUsers, getHistory, getCurrentUser, getToken, clearSession } from "../api";
+import { useOutbox, sendMessage, retryMessage, confirmStored, mergeMessages, textTooLong } from "../outbox";
 import { initialsOf, colorFor, formatTime } from "../utils";
 
 const POLL_MS = 2000;       // how often the open conversation is re-fetched
@@ -17,7 +18,8 @@ function ChatPage({ navigate }) {
   const [messages, setMessages] = useState([]);
   const [inputText, setInputText] = useState("");
   const [error, setError] = useState("");
-  const [sending, setSending] = useState(false);
+  const [inputError, setInputError] = useState("");
+  const outbox = useOutbox(); // messages this window sent over UCP
 
   // Any API error. A 401 means our token died (expired / logged out elsewhere):
   // api.js already cleared it, so we just go back to the landing page.
@@ -58,6 +60,7 @@ function ChatPage({ navigate }) {
         .then((data) => {
           if (cancelled) return;
           setMessages(data);
+          confirmStored(data);
           setError("");
         })
         .catch(handleError);
@@ -71,18 +74,25 @@ function ChatPage({ navigate }) {
   }, [activeUser]);
 
   // When user presses Enter or clicks Send
-  const handleSend = async () => {
+  const handleSend = () => {
     const text = inputText.trim();
-    if (!text || !activeUser || sending) return;
-    setSending(true);
-    try {
-      const saved = await sendMessage(activeUser.id, text); // POST /api/messages/send/
-      setMessages((prev) => [...prev, saved]); // show it now, next poll confirms it
-      setInputText("");
-    } catch (err) {
-      handleError(err);
-    } finally {
-      setSending(false);
+    if (!text || !activeUser) return;
+    if (textTooLong(text)) {
+      setInputError("This message is too long for one UCP packet. Please split it.");
+      return;
+    }
+    setInputText("");
+    trackSend((token) => sendMessage({ me, recipient: activeUser, text, token }));
+  };
+
+  // The bubble shows every other outcome; only a dead session needs more.
+  // The token check matters: the answer may arrive after a new sign-in.
+  const trackSend = async (send) => {
+    const token = getToken();
+    const result = await send(token);
+    if (result.errorCode === 2 && getToken() === token) {
+      clearSession();
+      navigate("landing");
     }
   };
 
@@ -106,22 +116,29 @@ function ChatPage({ navigate }) {
         <ChatHeader user={activeUser} />
 
         <div style={{ padding: "10px 20px 0" }}>
-          <ErrorBanner message={error} />
+          <ErrorBanner message={inputError || error} />
         </div>
 
         {!activeUser ? (
           <EmptyState hasUsers={users.length > 0} />
         ) : (
-          <MessageList messages={messages} myId={me.id} />
+          <MessageList
+            messages={mergeMessages(messages, outbox, me.id, activeUser.id)}
+            myId={me.id}
+            onRetry={(msgId) => trackSend((token) => retryMessage(msgId, token))}
+          />
         )}
 
         {/* Message input bar at the bottom */}
         <MessageInput
           value={inputText}
-          onChange={(e) => setInputText(e.target.value)}
+          onChange={(e) => {
+            setInputText(e.target.value);
+            setInputError("");
+          }}
           onKeyDown={handleKeyDown}
           onSend={handleSend}
-          disabled={!activeUser || sending}
+          disabled={!activeUser}
           placeholder={activeUser ? `Message ${activeUser.username}...` : "Select a person first"}
         />
       </div>
@@ -186,7 +203,7 @@ function EmptyState({ hasUsers }) {
 }
 
 // MessageList - scrollable list, auto-scrolls to the newest message
-function MessageList({ messages, myId }) {
+function MessageList({ messages, myId, onRetry }) {
   const bottomRef = useRef(null);
 
   useEffect(() => {
@@ -201,7 +218,7 @@ function MessageList({ messages, myId }) {
         </p>
       )}
       {messages.map((msg) => (
-        <MessageBubble key={msg.msg_id} msg={msg} isMe={msg.sender.id === myId} />
+        <MessageBubble key={msg.msg_id} msg={msg} isMe={msg.sender.id === myId} onRetry={onRetry} />
       ))}
       <div ref={bottomRef} />
     </div>
@@ -211,7 +228,7 @@ function MessageList({ messages, myId }) {
 // MessageBubble - renders a single message from the API:
 // { msg_id, sender:{id,username}, recipient:{...}, content, delivery_status, timestamp }
 // isMe = true means the logged-in user sent it (shown on right, orange)
-function MessageBubble({ msg, isMe }) {
+function MessageBubble({ msg, isMe, onRetry }) {
   const wrapperStyle = {
     display: "flex",
     flexDirection: isMe ? "row-reverse" : "row",
@@ -254,12 +271,34 @@ function MessageBubble({ msg, isMe }) {
 
       <div style={metaStyle}>
         {formatTime(msg.timestamp)} · {isMe ? "You" : msg.sender.username}
-        {/* delivery_status 1 = acked (stubbed for now, real ACK comes with UCP) */}
-        {isMe && msg.delivery_status === 1 && (
-          <span style={{ marginLeft: "4px", color: "#a3e635" }}>✓✓</span>
-        )}
+        {isMe && <DeliveryStatus msg={msg} onRetry={onRetry} />}
       </div>
     </div>
+  );
+}
+
+// DeliveryStatus - what UCP reported for one of my messages.
+// 0 = waiting for the ACK, 1 = acknowledged by the server, 2 = not delivered
+function DeliveryStatus({ msg, onRetry }) {
+  const style = { marginLeft: "6px" };
+  if (msg.delivery_status === 0) return <span style={style}>🕓 sending...</span>;
+  if (msg.delivery_status === 1) {
+    return (
+      <span style={{ ...style, color: "#a3e635" }} title="Stored and acknowledged by the server">
+        ✓✓{msg.attempts > 1 && ` after ${msg.attempts} attempts`}
+      </span>
+    );
+  }
+  return (
+    <span style={{ ...style, color: "var(--red)" }}>
+      ⚠ {msg.error || "Not delivered"}{" "}
+      <button
+        onClick={() => onRetry(msg.msg_id)}
+        style={{ background: "none", border: "none", color: "var(--orange)", cursor: "pointer", fontSize: "11px" }}
+      >
+        Retry
+      </button>
+    </span>
   );
 }
 

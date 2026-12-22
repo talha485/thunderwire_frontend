@@ -1,7 +1,8 @@
 // api.js - the ONLY place the frontend talks to the Django backend.
 // Every screen imports functions from here instead of calling fetch directly.
 
-const BASE_URL = "http://127.0.0.1:8000/api";
+// VITE_API_URL overrides the address, e.g. when port 8000 is taken.
+const BASE_URL = import.meta.env?.VITE_API_URL ?? "http://127.0.0.1:8000/api";
 
 // ---- token storage -------------------------------------------------------
 // localStorage survives page reloads, so the user stays logged in after F5.
@@ -42,7 +43,7 @@ async function request(path, { method = "GET", body, auth = true } = {}) {
       body: body ? JSON.stringify(body) : undefined,
     });
   } catch {
-    throw new Error("Cannot reach the server. Is Django running on port 8000?");
+    throw new Error("Cannot reach the server. Is Django running?");
   }
 
   // 204 No Content (logout) has no body to parse
@@ -101,6 +102,4 @@ export async function getHistory(withUserId) {
   return request(`/messages/history/?with=${withUserId}`);
 }
 
-export async function sendMessage(recipientId, content) {
-  return request("/messages/send/", { method: "POST", body: { recipient_id: recipientId, content } });
-}
+// Sending goes over UCP, not HTTP: see outbox.js.
