@@ -5,8 +5,10 @@
 // .cjs because package.json has "type": "module" and this file uses require().
 
 const { app, BrowserWindow, ipcMain } = require("electron");
+const fs = require("fs");
 const path = require("path");
 const { UCPClient } = require("./ucp/engine.cjs");
+const { fingerprint } = require("./ucp/crypto.cjs");
 const { encodeMessage } = require("./ucp/message.cjs");
 
 const DEV_URL = "http://127.0.0.1:5173"; // must match vite.config.js server.host/port
@@ -26,9 +28,36 @@ app.setPath("userData", path.join(app.getPath("appData"), `thunderwire-${instanc
 
 // ---- UCP ------------------------------------------------------------------
 // The page cannot open UDP sockets, so the main process does it. preload.cjs
-// exposes only the three functions below to the page.
+// exposes only the functions below to the page.
 
-const ucp = new UCPClient();
+// Like SSH: remember the server's key at the first contact and refuse a server
+// that shows a different one later. Stored per address, e.g. "127.0.0.1:9000".
+const SERVER = `${UCP_HOST}:${UCP_PORT}`;
+const KNOWN_SERVERS = path.join(app.getPath("userData"), "known_servers.json");
+
+function readKnownServers() {
+  try {
+    return JSON.parse(fs.readFileSync(KNOWN_SERVERS, "utf8"));
+  } catch (err) {
+    if (err.code === "ENOENT") return {};
+    throw err; // a damaged file must not silently mean "trust anyone"
+  }
+}
+
+function rememberServer(key) {
+  fs.mkdirSync(path.dirname(KNOWN_SERVERS), { recursive: true });
+  fs.writeFileSync(KNOWN_SERVERS, JSON.stringify({ ...readKnownServers(), [SERVER]: key }));
+}
+
+const knownKey = readKnownServers()[SERVER];
+const ucp = new UCPClient({ trustedKey: knownKey ? Buffer.from(knownKey, "hex") : null });
+ucp.on("server-key", (key) => {
+  try {
+    rememberServer(key.toString("hex"));
+  } catch (err) {
+    console.error(`cannot save the server key: ${err.message}`); // chat still works until restart
+  }
+});
 let started; // promise; the socket opens on first use
 
 function startUcp() {
@@ -50,7 +79,9 @@ ipcMain.handle("ucp:send", async (_event, { msgId, token, recipientId, text }) =
 });
 
 ipcMain.handle("ucp:settings", () => ({
-  server: `${UCP_HOST}:${UCP_PORT}`,
+  server: SERVER,
+  serverKey: ucp.trustedKey && fingerprint(ucp.trustedKey),
+  connected: ucp.connected,
   timeoutMs: ucp.timeoutMs,
   maxRetries: ucp.maxRetries,
   lossRate: ucp.loss.rate,
@@ -58,6 +89,11 @@ ipcMain.handle("ucp:settings", () => ({
 
 ipcMain.handle("ucp:set-loss-rate", (_event, rate) => {
   ucp.loss.rate = rate;
+});
+
+ipcMain.handle("ucp:forget-server", () => {
+  rememberServer(undefined); // JSON.stringify leaves undefined out
+  ucp.forgetServerKey();
 });
 
 function createWindow() {

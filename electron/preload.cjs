@@ -6,4 +6,5 @@ contextBridge.exposeInMainWorld("ucp", {
   send: (message) => ipcRenderer.invoke("ucp:send", message),
   getSettings: () => ipcRenderer.invoke("ucp:settings"),
   setLossRate: (rate) => ipcRenderer.invoke("ucp:set-loss-rate", rate),
+  forgetServer: () => ipcRenderer.invoke("ucp:forget-server"),
 });

@@ -30,6 +30,11 @@ function SettingsPage({ navigate }) {
     window.ucp?.getSettings().then(setUcp);
   }, []);
 
+  const forgetServer = async () => {
+    await window.ucp.forgetServer();
+    setUcp(await window.ucp.getSettings());
+  };
+
   const changeLossRate = async (rate) => {
     await window.ucp.setLossRate(rate);
     setUcp(await window.ucp.getSettings());
@@ -236,7 +241,23 @@ function SettingsPage({ navigate }) {
           {ucp ? (
             <>
               <SettingsTextRow title="Server" value={`${ucp.server} (UDP)`} />
-              <SettingsTextRow title="Encryption" value="Not active yet" />
+              <SettingsTextRow
+                title="Encryption of sent messages"
+                value={ucp.connected ? "AES-256-GCM, connected" : "AES-256-GCM, starts with the first message"}
+              />
+              <SettingsTextRow
+                title="Server key"
+                value={
+                  ucp.serverKey ? (
+                    <>
+                      {ucp.serverKey}{" "}
+                      <button onClick={forgetServer} title="Only if the server was reinstalled">Forget</button>
+                    </>
+                  ) : (
+                    "Not seen yet"
+                  )
+                }
+              />
               <SettingsTextRow title="Retransmit timeout" value={`${ucp.timeoutMs / 1000} s`} />
               <SettingsTextRow title="Max retries" value={ucp.maxRetries} />
               <SettingsTextRow
