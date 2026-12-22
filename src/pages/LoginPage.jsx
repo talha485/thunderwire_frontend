@@ -162,7 +162,7 @@ function LoginPage({ navigate }) {
             gap: "6px",
           }}
         >
-          🔒 End-to-end encrypted
+          🔒 Messages sent with AES-256-GCM
         </div>
 
         {/* Chat message preview card - Ali Hassan */}
@@ -214,8 +214,8 @@ function LoginPage({ navigate }) {
         {/* Stats badges at bottom */}
         <div style={{ display: "flex", gap: "12px" }}>
           {[
-            { value: "100%", label: "DELIVERY", color: "#f97316" },
-            { value: "TLS 1.3", label: "ENCRYPTED", color: "#22c55e" },
+            { value: "ACK", label: "DELIVERY", color: "#f97316" },
+            { value: "AES-256", label: "ENCRYPTED", color: "#22c55e" },
             { value: "UCP", label: "PROTOCOL", color: "#8b5cf6" },
           ].map((stat) => (
             <div

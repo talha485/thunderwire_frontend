@@ -63,9 +63,9 @@ function LandingPage({ navigate }) {
 
         {/* Main tagline text */}
         <p style={taglineStyle}>
-          The <strong>fastest, most secure</strong> way for your team to
-          communicate. Built on a custom reliable protocol —{" "}
-          <strong>zero message loss, always encrypted.</strong>
+          Direct messages for your team, built on <strong>UCP</strong>, our own
+          reliable protocol over UDP —{" "}
+          <strong>every message is delivered or reported.</strong>
         </p>
 
         {/* Two main action buttons */}
@@ -80,9 +80,9 @@ function LandingPage({ navigate }) {
 
         {/* Footer links at the bottom */}
         <div style={footerLinksStyle}>
-          <span style={footerLinkStyle}>End-to-end encrypted</span>
+          <span style={footerLinkStyle}>Encrypted sending</span>
           <span style={{ color: "var(--border-color)" }}>·</span>
-          <span style={footerLinkStyle}>Zero message loss</span>
+          <span style={footerLinkStyle}>No silent message loss</span>
           <span style={{ color: "var(--border-color)" }}>·</span>
           <span style={footerLinkStyle}>Built for teams</span>
         </div>
@@ -92,26 +92,26 @@ function LandingPage({ navigate }) {
       <div style={rightStyle}>
         <FeatureCard
           icon="🔒"
-          title="End-to-end encrypted"
-          description="TLS 1.3 on every message"
+          title="Encrypted sending"
+          description="AES-256-GCM on every UCP message"
           iconBg="#c2410c"
         />
         <FeatureCard
           icon="✅"
-          title="Zero message loss"
-          description="Custom reliable UCP protocol"
+          title="No silent message loss"
+          description="Lost packets are sent again automatically"
           iconBg="#166534"
         />
         <FeatureCard
           icon="💬"
-          title="Channels & direct messages"
-          description="Organized for any workspace"
+          title="Direct messages"
+          description="One-to-one chat with your team"
           iconBg="#1e3a5f"
         />
         <FeatureCard
-          icon="👥"
-          title="Teams & groups"
-          description="Collaborate across departments"
+          icon="📶"
+          title="Delivery status"
+          description="See sent, delivered and failed messages"
           iconBg="#3b1f6e"
         />
       </div>

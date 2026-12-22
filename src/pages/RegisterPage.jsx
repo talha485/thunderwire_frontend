@@ -313,11 +313,10 @@ function RegisterPage({ navigate }) {
               fontWeight: "600",
             }}
           >
-            🔒 Your privacy, guaranteed
+            🔒 How your messages are protected
           </div>
           <p style={{ fontSize: "13px", color: "var(--text-gray)", lineHeight: "1.6" }}>
-            All messages are encrypted with TLS 1.3 before leaving your device. No plaintext is
-            ever transmitted over the network.
+            Messages you send are encrypted with AES-256-GCM before they leave your device.
           </p>
         </div>
       </div>
