@@ -84,7 +84,8 @@ test("silent server: HELLO is retried, then failed, then the same message works"
   const msgId = randomUUID().toUpperCase();
   const failed = await client.send(Buffer.from("hi"), msgId);
   assert.deepEqual([failed.status, failed.attempts, server.seen.length], ["failed", 4, 4]);
-  assert.ok(failed.elapsedMs >= 570, `gave up after ${failed.elapsedMs} ms`);
+  const expected = 150 * (1 + 2 + 4 + 8); // the wait doubles after every retry
+  assert.ok(failed.elapsedMs >= expected * 0.95 && failed.elapsedMs < expected * 1.5, `gave up after ${failed.elapsedMs} ms`);
   server.silent = false;
   assert.equal((await client.send(Buffer.from("hi"), msgId)).status, "acked");
 });

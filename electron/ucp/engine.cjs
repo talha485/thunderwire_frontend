@@ -27,9 +27,9 @@ class UCPClient extends EventEmitter {
   #session = null; // { connectionId, handshake, channel, ready: Promise }
   #nextPacketNumber = 1n;
 
-  constructor({ timeoutMs = 2000, maxRetries = 3, loss = new LossSimulator(), trustedKey = null } = {}) {
+  constructor({ timeoutMs = 500, maxRetries = 3, loss = new LossSimulator(), trustedKey = null } = {}) {
     super();
-    this.timeoutMs = timeoutMs;
+    this.timeoutMs = timeoutMs; // first wait, doubled for every retry
     this.maxRetries = maxRetries;
     this.loss = loss; // drops packets in both directions
     this.trustedKey = trustedKey; // Buffer; null = trust the first server key seen
@@ -155,7 +155,7 @@ class UCPClient extends EventEmitter {
     const entry = this.#waiting.get(msgId);
     if (!this.#socket || entry.attempt > this.maxRetries) return this.#answer(msgId, null);
     entry.attempt++;
-    entry.timer = setTimeout(() => this.#transmit(msgId), this.timeoutMs);
+    entry.timer = setTimeout(() => this.#transmit(msgId), this.timeoutMs * 2 ** (entry.attempt - 1));
     this.#emit(entry.attempt === 1 ? "sent" : "resent", { type: entry.type, msgId, attempt: entry.attempt });
     if (this.loss.shouldDrop()) return this.#emit("dropped", { msgId, direction: "out" });
     this.#socket.send(entry.datagram, this.#server.port, this.#server.address, (err) => {

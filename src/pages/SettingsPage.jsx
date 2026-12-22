@@ -258,7 +258,7 @@ function SettingsPage({ navigate }) {
                   )
                 }
               />
-              <SettingsTextRow title="Retransmit timeout" value={`${ucp.timeoutMs / 1000} s`} />
+              <SettingsTextRow title="Retransmit timeout" value={`${ucp.timeoutMs / 1000} s, doubled for every retry`} />
               <SettingsTextRow title="Max retries" value={ucp.maxRetries} />
               <SettingsTextRow
                 title="Simulated packet loss"
