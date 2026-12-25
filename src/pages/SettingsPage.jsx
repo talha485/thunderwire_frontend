@@ -1,7 +1,6 @@
 import { useState, useEffect } from "react";
 import Logo from "../components/Logo";
 import Avatar from "../components/Avatar";
-import ToggleSwitch from "../components/ToggleSwitch";
 import Button from "../components/Button";
 import { getCurrentUser, logout } from "../api";
 import { initialsOf, colorFor } from "../utils";
@@ -13,17 +12,14 @@ function SettingsPage({ navigate }) {
   // POST /api/logout/ deletes the Session row server-side, then api.js clears
   // the token locally. Either way we end up on the landing page.
   const handleSignOut = async () => {
-    await logout();
-    navigate("landing");
+    try {
+      await logout();
+    } catch {
+      // server unreachable or token expired: signed out on this device anyway
+    } finally {
+      navigate("landing");
+    }
   };
-  // Active menu item in the left sidebar
-  const [activeItem, setActiveItem] = useState("Profile");
-
-  // Toggle states for the notification switches
-  const [messageNotifications, setMessageNotifications] = useState(true);
-  const [soundAlerts, setSoundAlerts] = useState(false);
-  const [showPreview, setShowPreview] = useState(true);
-
   // Real values from the UCP client in the Electron main process
   const [ucp, setUcp] = useState(null);
   useEffect(() => {
@@ -31,13 +27,11 @@ function SettingsPage({ navigate }) {
   }, []);
 
   const forgetServer = async () => {
-    await window.ucp.forgetServer();
-    setUcp(await window.ucp.getSettings());
+    setUcp(await window.ucp.forgetServer());
   };
 
   const changeLossRate = async (rate) => {
-    await window.ucp.setLossRate(rate);
-    setUcp(await window.ucp.getSettings());
+    setUcp(await window.ucp.setLossRate(rate));
   };
 
   const pageStyle = {
@@ -64,32 +58,6 @@ function SettingsPage({ navigate }) {
     padding: "30px 40px",
   };
 
-  // Section header label (ACCOUNT, APPLICATION, SUPPORT)
-  const sectionLabelStyle = {
-    fontSize: "11px",
-    fontWeight: "700",
-    color: "var(--text-gray)",
-    letterSpacing: "0.8px",
-    textTransform: "uppercase",
-    padding: "16px 18px 6px",
-  };
-
-  // Navigation items grouped by section
-  const navSections = [
-    {
-      label: "ACCOUNT",
-      items: ["Profile", "Privacy & security", "Notifications"],
-    },
-    {
-      label: "APPLICATION",
-      items: ["Appearance", "Chat preferences", "Protocol config"],
-    },
-    {
-      label: "SUPPORT",
-      items: ["Help & support"],
-    },
-  ];
-
   return (
     <div style={pageStyle}>
       {/* LEFT SIDEBAR NAV */}
@@ -98,21 +66,6 @@ function SettingsPage({ navigate }) {
         <div style={{ padding: "4px 18px 18px", borderBottom: "1px solid var(--border-color)" }}>
           <Logo size="small" />
         </div>
-
-        {/* Nav sections */}
-        {navSections.map((section) => (
-          <div key={section.label}>
-            <div style={sectionLabelStyle}>{section.label}</div>
-            {section.items.map((item) => (
-              <NavItem
-                key={item}
-                label={item}
-                isActive={activeItem === item}
-                onClick={() => setActiveItem(item)}
-              />
-            ))}
-          </div>
-        ))}
 
         {/* Sign out button at the bottom */}
         <div style={{ marginTop: "auto", padding: "16px 18px", borderTop: "1px solid var(--border-color)" }}>
@@ -154,56 +107,19 @@ function SettingsPage({ navigate }) {
             marginBottom: "20px",
           }}
         >
-          {/* Avatar with online dot */}
+          {/* Avatar */}
           <div style={{ position: "relative" }}>
             <Avatar initials={initialsOf(me.username)} color={colorFor(me.username)} size={62} />
-            {/* Small icon at bottom right of avatar */}
-            <div
-              style={{
-                position: "absolute",
-                bottom: 0,
-                right: 0,
-                width: "18px",
-                height: "18px",
-                backgroundColor: "var(--bg-card)",
-                borderRadius: "50%",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                fontSize: "10px",
-                border: "2px solid var(--bg-sidebar)",
-              }}
-            >
-              ✎
-            </div>
           </div>
 
-          {/* Name, role, status */}
+          {/* Name and id */}
           <div style={{ flex: 1 }}>
             <div style={{ fontWeight: "700", fontSize: "18px" }}>{me.username}</div>
             <div style={{ color: "var(--text-gray)", fontSize: "14px", marginTop: "2px" }}>
               User ID {me.id}
             </div>
-            {/* Online badge */}
-            <div
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "5px",
-                backgroundColor: "rgba(34,197,94,0.12)",
-                border: "1px solid rgba(34,197,94,0.3)",
-                borderRadius: "20px",
-                padding: "3px 10px",
-                fontSize: "12px",
-                color: "#22c55e",
-                marginTop: "6px",
-              }}
-            >
-              ● Online
-            </div>
           </div>
 
-          {/* Edit profile button */}
           <Button
             variant="secondary"
             style={{ padding: "9px 20px", fontSize: "13px" }}
@@ -213,31 +129,8 @@ function SettingsPage({ navigate }) {
           </Button>
         </div>
 
-        {/* NOTIFICATIONS section */}
-        <SettingsSectionCard title="NOTIFICATIONS">
-          <SettingsToggleRow
-            title="Message notifications"
-            description="Get notified for new messages"
-            isOn={messageNotifications}
-            onChange={setMessageNotifications}
-          />
-          <SettingsToggleRow
-            title="Sound alerts"
-            description="Play sound on new message"
-            isOn={soundAlerts}
-            onChange={setSoundAlerts}
-          />
-          <SettingsToggleRow
-            title="Show message preview"
-            description="Display content in notifications"
-            isOn={showPreview}
-            onChange={setShowPreview}
-            isLast={true}
-          />
-        </SettingsSectionCard>
-
         {/* PROTOCOL section */}
-        <SettingsSectionCard title="PROTOCOL (UCP)" style={{ marginTop: "20px" }}>
+        <SettingsSectionCard title="PROTOCOL (UCP)">
           {ucp ? (
             <>
               <SettingsTextRow title="Server" value={`${ucp.server} (UDP)`} />
@@ -257,6 +150,10 @@ function SettingsPage({ navigate }) {
                     "Not seen yet"
                   )
                 }
+              />
+              <SettingsTextRow
+                title="Sign-in and received messages"
+                value={ucp.certificate ? `HTTPS, certificate ${ucp.certificate}` : "HTTPS"}
               />
               <SettingsTextRow title="Retransmit timeout" value={`${ucp.timeoutMs / 1000} s, doubled for every retry`} />
               <SettingsTextRow title="Max retries" value={ucp.maxRetries} />
@@ -281,38 +178,6 @@ function SettingsPage({ navigate }) {
           )}
         </SettingsSectionCard>
       </div>
-    </div>
-  );
-}
-
-// NavItem - a single clickable item in the settings sidebar
-function NavItem({ label, isActive, onClick }) {
-  const style = {
-    display: "flex",
-    alignItems: "center",
-    gap: "10px",
-    padding: "9px 18px",
-    cursor: "pointer",
-    backgroundColor: isActive ? "rgba(249,115,22,0.12)" : "transparent",
-    borderLeft: isActive ? "3px solid var(--orange)" : "3px solid transparent",
-    color: isActive ? "var(--text-white)" : "var(--text-light)",
-    fontSize: "14px",
-    fontWeight: isActive ? "600" : "400",
-  };
-
-  return (
-    <div
-      style={style}
-      onClick={onClick}
-      onMouseOver={(e) => {
-        if (!isActive) e.currentTarget.style.backgroundColor = "var(--bg-hover)";
-      }}
-      onMouseOut={(e) => {
-        if (!isActive) e.currentTarget.style.backgroundColor = "transparent";
-      }}
-    >
-      <span style={{ fontSize: "13px" }}>⬛</span>
-      {label}
     </div>
   );
 }
@@ -345,29 +210,6 @@ function SettingsSectionCard({ title, children, style = {} }) {
         {title}
       </div>
       {children}
-    </div>
-  );
-}
-
-// SettingsToggleRow - a row with a label + toggle switch
-function SettingsToggleRow({ title, description, isOn, onChange, disabled = false, isLast = false }) {
-  return (
-    <div
-      style={{
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "space-between",
-        padding: "18px 22px",
-        borderBottom: isLast ? "none" : "1px solid var(--border-color)",
-      }}
-    >
-      <div>
-        <div style={{ fontWeight: "500", fontSize: "15px" }}>{title}</div>
-        <div style={{ fontSize: "13px", color: "var(--text-gray)", marginTop: "3px" }}>
-          {description}
-        </div>
-      </div>
-      <ToggleSwitch isOn={isOn} onChange={onChange} disabled={disabled} />
     </div>
   );
 }

@@ -1,0 +1,95 @@
+// Run:  npm run test:ucp
+// test_certificates.json holds two throw-away certificates made only for this file.
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const https = require("node:https");
+const os = require("node:os");
+const path = require("node:path");
+const certificates = require("./test_certificates.json");
+const { ServerConnection } = require("./server-connection.cjs");
+
+const folder = (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "thunderwire-test-"));
+  t.after(() => fs.rmSync(dir, { recursive: true }));
+  return dir;
+};
+
+// Answers with what it received, so the tests can see it.
+async function startServer(t, name, port = 0) {
+  const { pem } = certificates[name];
+  const seen = [];
+  const server = https.createServer({ key: pem, cert: pem }, async (req, res) => {
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    seen.push({ url: req.url, method: req.method, token: req.headers.authorization, body });
+    if (req.url === "/api/logout/") return res.writeHead(204).end();
+    if (req.url === "/api/broken/") return res.writeHead(500).end("<html>");
+    res.writeHead(200).end(JSON.stringify({ ok: true }));
+  });
+  await new Promise((resolve) => server.listen(port, "127.0.0.1", resolve));
+  const stop = () => new Promise((resolve) => server.close(resolve));
+  t.after(() => server.listening && stop());
+  return { seen, stop, port: server.address().port };
+}
+
+const connect = (t, dir, options) => {
+  const connection = new ServerConnection(dir, options);
+  t.after(() => connection.close());
+  return connection;
+};
+
+test("requests carry the token and body, and any answer is reported", async (t) => {
+  const server = await startServer(t, "server");
+  const { api } = connect(t, folder(t), { apiPort: server.port });
+  const answer = await api.request({ path: "/x/?with=2", method: "POST", token: "abc", body: { a: "سلام" } });
+  assert.deepEqual(answer, { status: 200, data: { ok: true } });
+  assert.deepEqual(server.seen, [{ url: "/api/x/?with=2", method: "POST", token: "Bearer abc", body: '{"a":"سلام"}' }]);
+  assert.deepEqual(await api.request({ path: "/logout/", method: "POST" }), { status: 204, data: null });
+  assert.deepEqual(await api.request({ path: "/broken/" }), { status: 500, data: null });
+});
+
+test("a different certificate is refused before anything is sent", async (t) => {
+  const dir = folder(t);
+  const real = await startServer(t, "server");
+  const { port } = real;
+  const first = connect(t, dir, { apiPort: port });
+  await Promise.all([first.api.request({ path: "/a/" }), first.api.request({ path: "/b/" })]);
+  assert.equal(first.settings().certificate, certificates.server.fingerprint); // same as the server prints
+  await real.stop();
+
+  const fake = await startServer(t, "impostor", port);
+  for (const connection of [first, connect(t, dir, { apiPort: port })]) { // also after an app restart
+    const answer = await connection.api.request({ path: "/login/", method: "POST", body: { password: "secret" } });
+    assert.match(answer.error, /identity has changed/);
+  }
+  assert.equal(fake.seen.length, 0);
+
+  first.forget(); // the user says the server was reinstalled
+  assert.equal((await first.api.request({ path: "/a/" })).status, 200);
+});
+
+test("an unreachable server is an error message, not an exception", async (t) => {
+  const server = await startServer(t, "server");
+  await server.stop();
+  const { api } = connect(t, folder(t), { apiPort: server.port });
+  assert.match((await api.request({ path: "/a/" })).error, /Cannot reach the server/);
+});
+
+test("the server address is checked, saved, and keeps the loss setting", (t) => {
+  const dir = folder(t);
+  const connection = connect(t, dir);
+  connection.setLossRate(0.2);
+  for (const bad of ["", "http://x", "a b", "1.2.3.4:80", "-x"]) assert.throws(() => connection.setHost(bad), bad);
+  connection.setHost(" 192.168.1.5 ");
+  assert.equal(connection.settings().server, "192.168.1.5:9000");
+  assert.equal(connection.settings().lossRate, 0.2);
+  assert.equal(connect(t, dir).host, "192.168.1.5"); // after a restart
+  assert.equal(connect(t, dir, { host: "10.0.0.1" }).host, "10.0.0.1"); // command line wins
+});
+
+test("a damaged key file is not ignored", (t) => {
+  const dir = folder(t);
+  fs.writeFileSync(path.join(dir, "known_servers.json"), "{");
+  assert.throws(() => new ServerConnection(dir), SyntaxError);
+});

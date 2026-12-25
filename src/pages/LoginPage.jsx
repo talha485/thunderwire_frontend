@@ -4,6 +4,7 @@ import Button from "../components/Button";
 import InputField from "../components/InputField";
 import Avatar from "../components/Avatar";
 import ErrorBanner from "../components/ErrorBanner";
+import ServerAddress from "../components/ServerAddress";
 import { login } from "../api";
 
 // LoginPage - Screen 2 - Sign in page
@@ -16,6 +17,7 @@ function LoginPage({ navigate }) {
 
   // Called by the Sign In button and by Enter in the password field
   const handleSubmit = async () => {
+    if (loading) return; // Enter still works while the button is disabled
     if (!username.trim() || !password) {
       setError("Username and password are required");
       return;
@@ -143,6 +145,7 @@ function LoginPage({ navigate }) {
             Don't have an account?{" "}
             <span style={{ color: "var(--orange)" }}>Create one</span>
           </Button>
+          <ServerAddress />
         </div>
       </div>
 

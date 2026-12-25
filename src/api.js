@@ -1,7 +1,9 @@
 // api.js - the ONLY place the frontend talks to the Django backend.
 // Every screen imports functions from here instead of calling fetch directly.
 
-// VITE_API_URL overrides the address, e.g. when port 8000 is taken.
+// In the desktop app the main process makes the requests: over HTTPS, and only to
+// the server whose certificate it knows (electron/api-client.cjs). This address is
+// only for opening the page in a normal browser during development.
 const BASE_URL = import.meta.env?.VITE_API_URL ?? "http://127.0.0.1:8000/api";
 
 // ---- token storage -------------------------------------------------------
@@ -28,35 +30,38 @@ export function clearSession() {
 }
 
 // ---- core request helper -------------------------------------------------
-// Adds the Bearer header, sends JSON, and turns any non-2xx response into a
+// Adds the token, sends JSON, and turns any non-2xx response into a
 // thrown Error whose .message is something you can show in the UI.
 
 async function request(path, { method = "GET", body, auth = true } = {}) {
-  const headers = { "Content-Type": "application/json" };
-  if (auth && getToken()) headers["Authorization"] = `Bearer ${getToken()}`;
+  const token = auth ? getToken() : null;
+  const send = globalThis.window?.api?.request ?? browserRequest;
+  const { status, data, error } = await send({ path, method, token, body });
+  if (error) throw new Error(error);
 
-  let response;
+  if (status < 200 || status > 299) {
+    // A stale/expired token: forget it so the app falls back to the login screen.
+    // Only that token: the user may have signed in again while we were waiting.
+    if (status === 401 && auth && getToken() === token) clearSession();
+    throw new Error(extractError(data ?? {}, status));
+  }
+  return data;
+}
+
+async function browserRequest({ path, method, token, body }) {
+  const headers = { "Content-Type": "application/json" };
+  if (token) headers["Authorization"] = `Bearer ${token}`;
   try {
-    response = await fetch(BASE_URL + path, {
+    const response = await fetch(BASE_URL + path, {
       method,
       headers,
       body: body ? JSON.stringify(body) : undefined,
     });
+    // 204 No Content (logout) has no body to parse
+    return { status: response.status, data: await response.json().catch(() => null) };
   } catch {
-    throw new Error("Cannot reach the server. Is Django running?");
+    return { error: "Cannot reach the server. Is Django running?" };
   }
-
-  // 204 No Content (logout) has no body to parse
-  if (response.status === 204) return null;
-
-  const data = await response.json().catch(() => ({}));
-
-  if (!response.ok) {
-    // A stale/expired token: forget it so the app falls back to the login screen
-    if (response.status === 401 && auth) clearSession();
-    throw new Error(extractError(data, response.status));
-  }
-  return data;
 }
 
 // Backend error shapes we have to handle:

@@ -118,11 +118,10 @@ function Sidebar({ users, activeUserId, onSelectUser, currentUser, navigate }) {
           initials={initialsOf(currentUser.username)}
           color={colorFor(currentUser.username)}
           size={34}
-          showOnline={true}
         />
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontSize: "13px", fontWeight: "600" }}>{currentUser.username}</div>
-          <div style={{ fontSize: "11px", color: "#22c55e" }}>● Online</div>
+          <div style={{ fontSize: "11px", color: "var(--text-gray)" }}>Settings</div>
         </div>
         <span style={{ color: "var(--text-gray)", fontSize: "14px" }}>⚙</span>
       </div>

@@ -7,6 +7,7 @@ import react from "@vitejs/plugin-react";
 // which makes Electron get ERR_CONNECTION_REFUSED. 127.0.0.1 avoids that.
 export default defineConfig({
   plugins: [react()],
+  base: "./", // the desktop app opens dist/index.html as a file
   server: {
     host: "127.0.0.1",
     port: 5173,

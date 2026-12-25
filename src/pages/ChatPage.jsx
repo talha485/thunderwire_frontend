@@ -36,8 +36,12 @@ function ChatPage({ navigate }) {
     let cancelled = false;
     const refresh = () =>
       listUsers()
-        .then((data) => !cancelled && setUsers(data))
-        .catch(handleError);
+        .then((data) => {
+          if (cancelled) return;
+          setUsers(data);
+          setError("");
+        })
+        .catch((err) => !cancelled && handleError(err));
 
     refresh();
     const timer = setInterval(refresh, USERS_POLL_MS);
@@ -63,7 +67,7 @@ function ChatPage({ navigate }) {
           confirmStored(data);
           setError("");
         })
-        .catch(handleError);
+        .catch((err) => !cancelled && handleError(err));
 
     refresh();
     const timer = setInterval(refresh, POLL_MS);
@@ -72,6 +76,15 @@ function ChatPage({ navigate }) {
       clearInterval(timer);
     };
   }, [activeUser]);
+
+  // A half-typed message must not end up with the wrong person.
+  const selectUser = (user) => {
+    if (user.id !== activeUser?.id) {
+      setInputText("");
+      setInputError("");
+    }
+    setActiveUser(user);
+  };
 
   // When user presses Enter or clicks Send
   const handleSend = () => {
@@ -97,7 +110,7 @@ function ChatPage({ navigate }) {
   };
 
   const handleKeyDown = (e) => {
-    if (e.key === "Enter") handleSend();
+    if (e.key === "Enter" && !e.nativeEvent.isComposing) handleSend();
   };
 
   return (
@@ -106,7 +119,7 @@ function ChatPage({ navigate }) {
       <Sidebar
         users={users}
         activeUserId={activeUser?.id}
-        onSelectUser={setActiveUser}
+        onSelectUser={selectUser}
         currentUser={me}
         navigate={navigate}
       />

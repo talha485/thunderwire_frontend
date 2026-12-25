@@ -21,7 +21,7 @@ function Logo({ size = "medium", showText = true }) {
   return (
       <div style={containerStyle}>
         <img
-            src="/logo.png"
+            src={`${import.meta.env.BASE_URL}logo.png`}
             alt="ThunderWire Logo"
             style={{
               height: logoHeight,
