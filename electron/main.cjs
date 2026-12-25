@@ -4,7 +4,7 @@
 //
 // .cjs because package.json has "type": "module" and this file uses require().
 
-const { app, BrowserWindow, ipcMain } = require("electron");
+const { app, BrowserWindow, ipcMain, Notification } = require("electron");
 const path = require("path");
 const { ServerConnection } = require("./server-connection.cjs");
 
@@ -18,6 +18,9 @@ const instance = option("instance") || "A";
 // The installed app shows the finished pages from dist/. During development they
 // come from Vite, unless the app is started with --built.
 const useBuiltPages = app.isPackaged || process.argv.includes("--built");
+
+// Windows shows notifications only for a known app id; same as in package.json.
+app.setAppUserModelId("com.thunderwire.app");
 
 // userData is where Chromium keeps localStorage, cookies, cache. Each
 // instance gets its own folder, so A's token never collides with B's.
@@ -52,6 +55,25 @@ ipcMain.handle("ucp:set-loss-rate", (_event, rate) => {
   return server.settings();
 });
 
+// ---- new messages while the window is in the background -----------------------
+const shown = new Set(); // keeps notifications alive, otherwise clicks get lost
+
+ipcMain.handle("desktop:notify", (event, { peer, text }) => {
+  const win = BrowserWindow.fromWebContents(event.sender);
+  win.flashFrame(true); // the taskbar button, until the window is opened
+  const notification = new Notification({ title: `${peer.username} - ThunderWire`, body: text.slice(0, 150) });
+  shown.add(notification);
+  notification.on("close", () => shown.delete(notification));
+  notification.on("click", () => {
+    shown.delete(notification);
+    if (win.isDestroyed()) return;
+    if (win.isMinimized()) win.restore();
+    win.focus();
+    win.webContents.send("desktop:open-chat", peer);
+  });
+  notification.show();
+});
+
 function createWindow() {
   const win = new BrowserWindow({
     width: 1200,
@@ -67,6 +89,8 @@ function createWindow() {
       preload: path.join(__dirname, "preload.cjs"),
     },
   });
+
+  win.on("focus", () => win.flashFrame(false));
 
   // Keep our own title; otherwise the page's <title> overwrites it.
   win.on("page-title-updated", (e) => e.preventDefault());

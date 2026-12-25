@@ -6,7 +6,7 @@ import { initialsOf, colorFor } from "../utils";
 // Sidebar component - the left panel in the chat screen
 // Shows logo, search, the list of other users (as direct messages), and
 // the logged-in user's profile row at the bottom.
-function Sidebar({ users, activeUserId, onSelectUser, currentUser, navigate }) {
+function Sidebar({ users, unread, activeUserId, onSelectUser, currentUser, navigate }) {
   const [search, setSearch] = useState("");
 
   const visibleUsers = users.filter((u) =>
@@ -96,6 +96,7 @@ function Sidebar({ users, activeUserId, onSelectUser, currentUser, navigate }) {
           <DMItem
             key={user.id}
             user={user}
+            unread={unread[user.id]}
             isActive={user.id === activeUserId}
             onClick={() => onSelectUser(user)}
           />
@@ -120,7 +121,7 @@ function Sidebar({ users, activeUserId, onSelectUser, currentUser, navigate }) {
           size={34}
         />
         <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontSize: "13px", fontWeight: "600" }}>{currentUser.username}</div>
+          <div className="truncate" style={{ fontSize: "13px", fontWeight: "600" }}>{currentUser.username}</div>
           <div style={{ fontSize: "11px", color: "var(--text-gray)" }}>Settings</div>
         </div>
         <span style={{ color: "var(--text-gray)", fontSize: "14px" }}>⚙</span>
@@ -130,7 +131,7 @@ function Sidebar({ users, activeUserId, onSelectUser, currentUser, navigate }) {
 }
 
 // DMItem - a single user row. Clicking it opens that conversation.
-function DMItem({ user, isActive, onClick }) {
+function DMItem({ user, unread, isActive, onClick }) {
   const style = {
     display: "flex",
     alignItems: "center",
@@ -155,15 +156,32 @@ function DMItem({ user, isActive, onClick }) {
     >
       <Avatar initials={initialsOf(user.username)} color={colorFor(user.username)} size={34} />
       <span
+        className="truncate"
+        title={user.username}
         style={{
           flex: 1,
           fontSize: "14px",
-          color: isActive ? "var(--text-white)" : "var(--text-light)",
-          fontWeight: isActive ? "600" : "400",
+          color: isActive || unread ? "var(--text-white)" : "var(--text-light)",
+          fontWeight: isActive || unread ? "600" : "400",
         }}
       >
         {user.username}
       </span>
+      {unread && (
+        <span
+          title={`${unread} unread`}
+          style={{
+            backgroundColor: "var(--orange)",
+            color: "white",
+            borderRadius: "10px",
+            padding: "1px 7px",
+            fontSize: "11px",
+            fontWeight: "700",
+          }}
+        >
+          {unread}
+        </span>
+      )}
     </div>
   );
 }

@@ -6,6 +6,16 @@ contextBridge.exposeInMainWorld("api", {
   request: (request) => ipcRenderer.invoke("api:request", request),
 });
 
+contextBridge.exposeInMainWorld("desktop", {
+  notify: (message) => ipcRenderer.invoke("desktop:notify", message),
+  // Calls back with the person whose notification was clicked. Returns a stop function.
+  onOpenChat: (callback) => {
+    const listener = (_event, peer) => callback(peer);
+    ipcRenderer.on("desktop:open-chat", listener);
+    return () => ipcRenderer.removeListener("desktop:open-chat", listener);
+  },
+});
+
 contextBridge.exposeInMainWorld("ucp", {
   send: (message) => ipcRenderer.invoke("ucp:send", message),
   getSettings: () => ipcRenderer.invoke("server:settings"),

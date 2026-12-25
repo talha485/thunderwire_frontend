@@ -103,8 +103,9 @@ export async function listUsers() {
   return request("/users/list/");
 }
 
+// Without an id: my newest messages from all conversations.
 export async function getHistory(withUserId) {
-  return request(`/messages/history/?with=${withUserId}`);
+  return request(withUserId ? `/messages/history/?with=${withUserId}` : "/messages/history/");
 }
 
 // Sending goes over UCP, not HTTP: see outbox.js.

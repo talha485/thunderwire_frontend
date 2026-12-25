@@ -82,7 +82,6 @@ function SettingsPage({ navigate }) {
               padding: "6px 0",
             }}
           >
-            <span>⬛</span>
             Sign out
           </div>
         </div>
@@ -113,8 +112,8 @@ function SettingsPage({ navigate }) {
           </div>
 
           {/* Name and id */}
-          <div style={{ flex: 1 }}>
-            <div style={{ fontWeight: "700", fontSize: "18px" }}>{me.username}</div>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div className="truncate" style={{ fontWeight: "700", fontSize: "18px" }}>{me.username}</div>
             <div style={{ color: "var(--text-gray)", fontSize: "14px", marginTop: "2px" }}>
               User ID {me.id}
             </div>
@@ -144,7 +143,21 @@ function SettingsPage({ navigate }) {
                   ucp.serverKey ? (
                     <>
                       {ucp.serverKey}{" "}
-                      <button onClick={forgetServer} title="Only if the server was reinstalled">Forget</button>
+                      <button
+                        onClick={forgetServer}
+                        title="Only if the server was reinstalled"
+                        style={{
+                          background: "none",
+                          border: "1px solid var(--border-color)",
+                          borderRadius: "6px",
+                          color: "var(--text-light)",
+                          cursor: "pointer",
+                          padding: "3px 8px",
+                          marginLeft: "6px",
+                        }}
+                      >
+                        Forget
+                      </button>
                     </>
                   ) : (
                     "Not seen yet"

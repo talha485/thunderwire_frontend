@@ -4,6 +4,7 @@ import Avatar from "../components/Avatar";
 import ErrorBanner from "../components/ErrorBanner";
 import { listUsers, getHistory, getCurrentUser, getToken, clearSession } from "../api";
 import { useOutbox, sendMessage, retryMessage, confirmStored, mergeMessages, textTooLong } from "../outbox";
+import { loadSeen, saveSeen, newestId, unreadFrom, sortByActivity } from "../unread";
 import { initialsOf, colorFor, formatTime } from "../utils";
 
 const POLL_MS = 2000;       // how often the open conversation is re-fetched
@@ -37,6 +38,9 @@ function ChatPage({ navigate }) {
   const [error, setError] = useState("");
   const [inputError, setInputError] = useState("");
   const outbox = useOutbox(); // messages this window sent over UCP
+  const [inbox, setInbox] = useState([]); // my newest messages from all conversations
+  const [seen, setSeen] = useState(() => loadSeen(me.id)); // see unread.js
+  const [focused, setFocused] = useState(() => document.hasFocus());
 
   // Any API error. A 401 means our token died (expired / logged out elsewhere):
   // api.js already cleared it, so we just go back to the landing page.
@@ -63,6 +67,55 @@ function ChatPage({ navigate }) {
     return pollEvery(USERS_POLL_MS, refresh, () => (cancelled = true));
   }, []);
 
+  // --- unread messages -------------------------------------------------------
+  useEffect(() => {
+    let cancelled = false;
+    let notifiedUpTo = null; // no notifications for what was there before
+    const refresh = () =>
+      getHistory()
+        .then((data) => {
+          if (cancelled) return;
+          setInbox(data);
+          setSeen((current) => current ?? { all: newestId(data) });
+          if (notifiedUpTo !== null && !document.hasFocus()) {
+            const fresh = data.filter((m) => m.id > notifiedUpTo && m.sender.id !== me.id);
+            // one notification per person, with the latest message
+            for (const m of new Map(fresh.map((m) => [m.sender.id, m])).values()) {
+              window.desktop?.notify({ peer: m.sender, text: m.content });
+            }
+          }
+          notifiedUpTo = newestId(data);
+        })
+        .catch((err) => !cancelled && handleError(err));
+    return pollEvery(POLL_MS, refresh, () => (cancelled = true));
+  }, []);
+
+  useEffect(() => {
+    const update = () => setFocused(document.hasFocus());
+    window.addEventListener("focus", update);
+    window.addEventListener("blur", update);
+    const stopOpen = window.desktop?.onOpenChat((peer) => selectUser(peer)); // notification clicked
+    return () => {
+      window.removeEventListener("focus", update);
+      window.removeEventListener("blur", update);
+      stopOpen?.();
+    };
+  }, []);
+
+  // The open conversation counts as read while the window is in front.
+  useEffect(() => {
+    if (!seen || !activeUser || !focused) return;
+    const newest = newestId([...messages, ...inbox].filter((m) => m.sender.id === activeUser.id));
+    if (newest > Math.max(seen.all, seen[activeUser.id] ?? 0)) setSeen({ ...seen, [activeUser.id]: newest });
+  }, [seen, activeUser, focused, messages, inbox]);
+
+  useEffect(() => {
+    if (seen) saveSeen(me.id, seen);
+  }, [seen]);
+
+  const unread = {};
+  for (const m of seen ? unreadFrom(inbox, seen, me.id) : []) unread[m.sender.id] = (unread[m.sender.id] ?? 0) + 1;
+
   // --- load + poll the open conversation -----------------------------------
   // Runs again every time activeUser changes. The cleanup function stops the
   // previous interval so we never poll two conversations at once.
@@ -85,11 +138,12 @@ function ChatPage({ navigate }) {
   }, [activeUser]);
 
   // A half-typed message must not end up with the wrong person.
+  const activeId = useRef(null); // selectUser also runs from a listener that sees old state
   const selectUser = (user) => {
-    if (user.id !== activeUser?.id) {
-      setInputText("");
-      setInputError("");
-    }
+    if (user.id === activeId.current) return;
+    activeId.current = user.id;
+    setInputText("");
+    setInputError("");
     setActiveUser(user);
   };
 
@@ -124,7 +178,8 @@ function ChatPage({ navigate }) {
     <div style={{ display: "flex", height: "100vh", backgroundColor: "var(--bg-main)" }}>
       {/* LEFT - Sidebar */}
       <Sidebar
-        users={users}
+        users={sortByActivity(users, inbox)}
+        unread={unread}
         activeUserId={activeUser?.id}
         onSelectUser={selectUser}
         currentUser={me}
@@ -143,6 +198,7 @@ function ChatPage({ navigate }) {
           <EmptyState hasUsers={users.length > 0} />
         ) : (
           <MessageList
+            key={activeUser.id}
             messages={mergeMessages(messages, outbox, me.id, activeUser.id)}
             myId={me.id}
             onRetry={(msgId) => trackSend((token) => retryMessage(msgId, token))}
@@ -181,12 +237,12 @@ function ChatHeader({ user }) {
 
   return (
     <div style={headerStyle}>
-      <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: "12px", minWidth: 0 }}>
         {user ? (
           <>
             <Avatar initials={initialsOf(user.username)} color={colorFor(user.username)} size={34} />
-            <div>
-              <div style={{ fontWeight: "700", fontSize: "16px" }}>{user.username}</div>
+            <div style={{ minWidth: 0 }}>
+              <div className="truncate" style={{ fontWeight: "700", fontSize: "16px" }}>{user.username}</div>
               <div style={{ fontSize: "12px", color: "var(--text-gray)" }}>direct message</div>
             </div>
           </>
@@ -222,25 +278,67 @@ function EmptyState({ hasUsers }) {
   );
 }
 
-// MessageList - scrollable list, auto-scrolls to the newest message
+// MessageList - scrollable list. It follows the newest message, except while the
+// user has scrolled up to read older ones; then a button offers to jump down.
 function MessageList({ messages, myId, onRetry }) {
-  const bottomRef = useRef(null);
+  const listRef = useRef(null);
+  const following = useRef(true);
+  const [hasNew, setHasNew] = useState(false);
+  const last = messages.at(-1);
 
+  const jumpDown = () => {
+    listRef.current.scrollTop = listRef.current.scrollHeight;
+  };
+  const handleScroll = () => {
+    const { scrollHeight, scrollTop, clientHeight } = listRef.current;
+    following.current = scrollHeight - scrollTop - clientHeight < 40;
+    if (following.current) setHasNew(false);
+  };
+
+  // The number of messages is no sign of a new one: the server sends at most 50.
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ block: "end" });
-  }, [messages.length]);
+    if (following.current || last?.sender.id === myId) jumpDown();
+    else setHasNew(true);
+  }, [last?.msg_id]);
+
+  // Ticks and errors can make the list a little longer.
+  useEffect(() => {
+    if (following.current) jumpDown();
+  });
 
   return (
-    <div style={{ flex: 1, overflowY: "auto", padding: "12px 20px 16px" }}>
-      {messages.length === 0 && (
-        <p style={{ textAlign: "center", color: "var(--text-gray)", fontSize: "13px", marginTop: "20px" }}>
-          No messages yet. Say hi.
-        </p>
+    <div style={{ flex: 1, minHeight: 0, position: "relative", display: "flex" }}>
+      {hasNew && (
+        <button
+          onClick={jumpDown}
+          style={{
+            position: "absolute",
+            bottom: "12px",
+            left: "50%",
+            transform: "translateX(-50%)",
+            backgroundColor: "var(--orange)",
+            color: "white",
+            border: "none",
+            borderRadius: "16px",
+            padding: "8px 16px",
+            fontSize: "12px",
+            fontWeight: "600",
+            cursor: "pointer",
+          }}
+        >
+          ↓ New message
+        </button>
       )}
-      {messages.map((msg) => (
-        <MessageBubble key={msg.msg_id} msg={msg} isMe={msg.sender.id === myId} onRetry={onRetry} />
-      ))}
-      <div ref={bottomRef} />
+      <div ref={listRef} onScroll={handleScroll} style={{ flex: 1, overflowY: "auto", padding: "12px 20px 16px" }}>
+        {messages.length === 0 && (
+          <p style={{ textAlign: "center", color: "var(--text-gray)", fontSize: "13px", marginTop: "20px" }}>
+            No messages yet. Say hi.
+          </p>
+        )}
+        {messages.map((msg) => (
+          <MessageBubble key={msg.msg_id} msg={msg} isMe={msg.sender.id === myId} onRetry={onRetry} />
+        ))}
+      </div>
     </div>
   );
 }
@@ -277,6 +375,7 @@ function MessageBubble({ msg, isMe, onRetry }) {
     textAlign: isMe ? "right" : "left",
     paddingLeft: isMe ? "0" : "44px",
     paddingRight: isMe ? "44px" : "0",
+    overflowWrap: "anywhere",
   };
 
   return (

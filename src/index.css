@@ -43,3 +43,11 @@ body {
   background: var(--border-color);
   border-radius: 3px;
 }
+
+/* One line of text that ends in "..." when there is no room */
+.truncate {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
