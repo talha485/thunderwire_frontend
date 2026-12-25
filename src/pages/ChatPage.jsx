@@ -9,6 +9,23 @@ import { initialsOf, colorFor, formatTime } from "../utils";
 const POLL_MS = 2000;       // how often the open conversation is re-fetched
 const USERS_POLL_MS = 10000; // how often the sidebar user list is refreshed
 
+// Runs refresh now, and again `ms` after each run has finished, so slow answers
+// never pile up or arrive in the wrong order. Returns the effect's cleanup.
+function pollEvery(ms, refresh, onStop) {
+  let timer;
+  let stopped = false;
+  const run = async () => {
+    await refresh();
+    if (!stopped) timer = setTimeout(run, ms);
+  };
+  run();
+  return () => {
+    stopped = true;
+    clearTimeout(timer);
+    onStop();
+  };
+}
+
 // ChatPage - Screen 4
 // This is the main page users see after logging in
 function ChatPage({ navigate }) {
@@ -43,12 +60,7 @@ function ChatPage({ navigate }) {
         })
         .catch((err) => !cancelled && handleError(err));
 
-    refresh();
-    const timer = setInterval(refresh, USERS_POLL_MS);
-    return () => {
-      cancelled = true;
-      clearInterval(timer);
-    };
+    return pollEvery(USERS_POLL_MS, refresh, () => (cancelled = true));
   }, []);
 
   // --- load + poll the open conversation -----------------------------------
@@ -69,12 +81,7 @@ function ChatPage({ navigate }) {
         })
         .catch((err) => !cancelled && handleError(err));
 
-    refresh();
-    const timer = setInterval(refresh, POLL_MS);
-    return () => {
-      cancelled = true;
-      clearInterval(timer);
-    };
+    return pollEvery(POLL_MS, refresh, () => (cancelled = true));
   }, [activeUser]);
 
   // A half-typed message must not end up with the wrong person.

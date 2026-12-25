@@ -7,7 +7,14 @@ const https = require("node:https");
 const tls = require("node:tls");
 const { createHash, X509Certificate } = require("node:crypto");
 
-const TIMEOUT_MS = 20_000; // checking a password takes the server a few seconds
+const CONNECT_TIMEOUT_MS = 5_000; // a wrong or blocked address should be noticed quickly
+const TIMEOUT_MS = 20_000; // the server may be busy, e.g. checking passwords
+
+function limitConnectTime(socket) {
+  const timer = setTimeout(() => socket.destroy(new Error("connect timeout")), CONNECT_TIMEOUT_MS);
+  socket.once("secureConnect", () => clearTimeout(timer));
+  socket.once("close", () => clearTimeout(timer));
+}
 
 class ApiClient {
   #learning = null; // Promise, shared by requests that start together
@@ -47,7 +54,7 @@ class ApiClient {
         resolve(new X509Certificate(socket.getPeerCertificate().raw).toString());
         socket.destroy();
       });
-      socket.setTimeout(TIMEOUT_MS, () => socket.destroy(new Error("timeout")));
+      limitConnectTime(socket);
       socket.on("error", reject);
       socket.on("close", () => reject(new Error("connection closed"))); // no effect after resolve
     });
@@ -81,6 +88,7 @@ class ApiClient {
           resolve({ status: response.statusCode, data });
         });
       });
+      request.on("socket", limitConnectTime);
       request.setTimeout(TIMEOUT_MS, () => request.destroy(new Error("timeout")));
       request.on("error", reject);
       request.end(payload);

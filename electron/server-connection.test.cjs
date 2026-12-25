@@ -76,6 +76,21 @@ test("an unreachable server is an error message, not an exception", async (t) =>
   assert.match((await api.request({ path: "/a/" })).error, /Cannot reach the server/);
 });
 
+test("a server that does not answer is noticed in about 5 seconds", async (t) => {
+  const silent = require("node:net").createServer(() => {}); // accepts, but never speaks TLS
+  await new Promise((resolve) => silent.listen(0, "127.0.0.1", resolve));
+  t.after(() => silent.close());
+  const { port } = silent.address();
+  const learned = connect(t, folder(t), { apiPort: port });
+  const known = connect(t, folder(t), { apiPort: port });
+  known.api.certificate = certificates.server.pem;
+  const started = Date.now();
+  for (const { error } of await Promise.all([learned, known].map((c) => c.api.request({ path: "/a/" })))) {
+    assert.match(error, /Cannot reach the server/);
+  }
+  assert.ok(Date.now() - started < 7000);
+});
+
 test("the server address is checked, saved, and keeps the loss setting", (t) => {
   const dir = folder(t);
   const connection = connect(t, dir);

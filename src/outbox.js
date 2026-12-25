@@ -11,11 +11,28 @@ const FAILED = 2;
 // Must match MAX_TEXT_BYTES in electron/ucp/message.cjs
 export const MAX_TEXT_BYTES = 1120;
 
-let items = []; // replaced on every change, never modified in place
+// Undelivered messages are also saved, so closing the app cannot lose one silently.
+const STORAGE_KEY = "tw_outbox";
+
+let items = load(); // replaced on every change, never modified in place
 const listeners = new Set();
+
+function load() {
+  try {
+    const saved = JSON.parse(globalThis.localStorage?.getItem(STORAGE_KEY) ?? "[]");
+    // Nobody is waiting for these answers any more. If the server did store one,
+    // its copy replaces this one as soon as the history arrives.
+    return saved.map((m) =>
+      m.delivery_status === FAILED ? m : { ...m, delivery_status: FAILED, error: "Not confirmed before the app was closed" });
+  } catch {
+    return [];
+  }
+}
 
 function change(next) {
   items = next;
+  const undelivered = items.filter((m) => !m.stored && m.delivery_status !== ACKED);
+  globalThis.localStorage?.setItem(STORAGE_KEY, JSON.stringify(undelivered));
   listeners.forEach((listener) => listener());
 }
 
@@ -29,6 +46,8 @@ const subscribe = (listener) => {
 };
 
 export const getOutbox = () => items;
+// For another server: there the same user ids belong to other people.
+export const clearOutbox = () => change([]);
 export const useOutbox = () => useSyncExternalStore(subscribe, getOutbox);
 
 export function textTooLong(text) {

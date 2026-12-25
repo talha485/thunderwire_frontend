@@ -84,7 +84,18 @@ function createWindow() {
   load();
 }
 
-app.whenReady().then(createWindow);
+// Two copies with the same data folder would share one sign-in, so a second start
+// only brings the open window to the front. Instances A and B have their own folders.
+if (app.requestSingleInstanceLock()) {
+  app.whenReady().then(createWindow);
+  app.on("second-instance", () => {
+    const [win] = BrowserWindow.getAllWindows();
+    if (win?.isMinimized()) win.restore();
+    win?.focus();
+  });
+} else {
+  app.quit();
+}
 
 // On Windows/Linux the app exits when the last window closes.
 app.on("window-all-closed", () => {

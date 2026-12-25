@@ -51,3 +51,29 @@ test("length limit counts bytes and matches the UCP layer", () => {
   assert.equal(textTooLong("a".repeat(1121)), true);
   assert.equal(textTooLong("س".repeat(561)), true);
 });
+
+test("undelivered messages survive a restart, delivered ones are not kept", async () => {
+  const store = new Map();
+  globalThis.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) };
+  const start = (n) => import(`./outbox.js?start=${n}`); // a fresh copy, like a new app start
+  const send = (box, text) => box.sendMessage({ me, recipient: bob, text, token: "t" });
+
+  const first = await start(1);
+  globalThis.window = { ucp: { send: async () => ({ status: "acked", attempts: 1 }) } };
+  await send(first, "arrived");
+  globalThis.window = { ucp: { send: async () => ({ status: "failed", attempts: 4 }) } };
+  await send(first, "failed");
+  globalThis.window = { ucp: { send: () => new Promise(() => {}) } };
+  send(first, "waiting"); // the app is closed before the answer
+
+  const second = await start(2);
+  assert.deepEqual(second.getOutbox().map((m) => [m.content, m.delivery_status]), [["failed", 2], ["waiting", 2]]);
+  second.confirmStored([second.getOutbox()[1]]); // the server had stored it after all
+  assert.deepEqual((await start(3)).getOutbox().map((m) => m.content), ["failed"]);
+  second.clearOutbox();
+  assert.equal((await start(4)).getOutbox().length, 0);
+
+  store.set("tw_outbox", "{damaged");
+  assert.equal((await start(5)).getOutbox().length, 0);
+  delete globalThis.localStorage;
+});
