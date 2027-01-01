@@ -8,14 +8,14 @@ globalThis.localStorage = {
   setItem: (key, value) => store.set(key, value),
   removeItem: (key) => store.delete(key),
 };
-const { listUsers, login, logout, getToken } = await import("./api.js");
+const { getOverview, login, logout, getToken } = await import("./api.js");
 const answerWith = (request) => (globalThis.window = { api: { request } });
 
 test("a late 401 for an old token does not sign out the new session", async () => {
   store.set("tw_token", "old");
   let answer;
   answerWith(() => new Promise((resolve) => (answer = resolve)));
-  const pending = listUsers();
+  const pending = getOverview();
   store.set("tw_token", "new");
   answer({ status: 401, data: { detail: "invalid token" } });
   await assert.rejects(pending, /invalid token/);
@@ -25,7 +25,7 @@ test("a late 401 for an old token does not sign out the new session", async () =
 test("a 401 for the current token signs out", async () => {
   store.set("tw_token", "old");
   answerWith(async () => ({ status: 401, data: { detail: "token expired" } }));
-  await assert.rejects(listUsers(), /token expired/);
+  await assert.rejects(getOverview(), /token expired/);
   assert.equal(getToken(), null);
 });
 

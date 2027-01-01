@@ -32,11 +32,13 @@ class ApiClient {
   }
 
   // Resolves to { status, data } or { error } if there was no usable answer.
-  async request({ path, method = "GET", token, body }) {
+  // file: { name, bytes } is sent instead of a JSON body.
+  // binary: a successful answer is a file, so data is its bytes.
+  async request({ path, method = "GET", token, body, file, binary }) {
     try {
       if (typeof path !== "string" || !path.startsWith("/")) throw new Error("bad path");
       if (!this.certificate) await (this.#learning ??= this.#learn().finally(() => (this.#learning = null)));
-      return await this.#send(path, method, token, body);
+      return await this.#send({ path, method, token, body, file, binary });
     } catch (err) {
       const changed = /CERT|SIGNATURE|VERIFY/.test(err.code ?? "");
       return {
@@ -45,6 +47,52 @@ class ApiClient {
           : "Cannot reach the server. Is it running, and is the server address right?",
       };
     }
+  }
+
+  // A request that stays open. onEvent(object) is called for every line of JSON,
+  // onEnd(status) once at the end; status is undefined without an answer.
+  // Returns a function that closes the request.
+  stream({ path, token, onEvent, onEnd }) {
+    let request = null;
+    let ended = false;
+    const end = (status) => {
+      if (ended) return;
+      ended = true;
+      request?.destroy();
+      onEnd(status);
+    };
+    const open = async () => {
+      if (!this.certificate) await (this.#learning ??= this.#learn().finally(() => (this.#learning = null)));
+      if (ended) return;
+      request = https.request({
+        ...this.#target(path), method: "GET", headers: { Host: `localhost:${this.port}`, Authorization: `Bearer ${token}` },
+      }, (response) => {
+        if (response.statusCode !== 200) return end(response.statusCode);
+        response.setEncoding("utf8");
+        let rest = "";
+        response.on("data", (text) => {
+          const lines = (rest + text).split("\n");
+          rest = lines.pop();
+          for (const line of lines) if (!ended) onEvent(JSON.parse(line));
+        });
+        response.on("error", () => end());
+        response.on("close", () => end());
+      });
+      request.on("socket", limitConnectTime);
+      request.on("error", () => end());
+      request.end();
+    };
+    open().catch(() => end());
+    return () => end();
+  }
+
+  #target(path) {
+    return {
+      host: this.host, port: this.port, path: `/api${path}`,
+      agent: false, // a new connection, so the certificate is checked every time
+      ca: this.certificate, // the only certificate that is accepted
+      checkServerIdentity: () => undefined, // it is this exact certificate, whatever its name
+    };
   }
 
   async #learn() {
@@ -62,26 +110,32 @@ class ApiClient {
     this.onTrust(pem);
   }
 
-  #send(path, method, token, body) {
-    const payload = body === undefined ? null : Buffer.from(JSON.stringify(body));
+  #send({ path, method, token, body, file, binary }) {
+    let payload = null;
+    if (file) payload = Buffer.from(file.bytes);
+    else if (body !== undefined) payload = Buffer.from(JSON.stringify(body));
     const headers = { Accept: "application/json", Host: `localhost:${this.port}` };
     if (token) headers.Authorization = `Bearer ${token}`;
-    if (payload) Object.assign(headers, { "Content-Type": "application/json", "Content-Length": payload.length });
+    if (payload) {
+      headers["Content-Length"] = payload.length;
+      headers["Content-Type"] = file ? "application/octet-stream" : "application/json";
+    }
+    if (file) {
+      const name = encodeURIComponent(file.name.toWellFormed()).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16)}`);
+      headers["Content-Disposition"] = `attachment; filename*=UTF-8''${name}`;
+    }
 
     return new Promise((resolve, reject) => {
-      const request = https.request({
-        host: this.host, port: this.port, path: `/api${path}`, method, headers,
-        agent: false, // a new connection, so the certificate is checked every time
-        ca: this.certificate, // the only certificate that is accepted
-        checkServerIdentity: () => undefined, // it is this exact certificate, whatever its name
-      }, (response) => {
+      const request = https.request({ ...this.#target(path), method, headers }, (response) => {
         const chunks = [];
         response.on("data", (chunk) => chunks.push(chunk));
         response.on("error", reject);
         response.on("end", () => {
+          const content = Buffer.concat(chunks);
+          if (binary && response.statusCode === 200) return resolve({ status: 200, data: content });
           let data = null;
           try {
-            data = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+            data = JSON.parse(content.toString("utf8"));
           } catch {
             // 204 has no body; an error page is not JSON
           }

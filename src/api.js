@@ -29,20 +29,27 @@ export function clearSession() {
   localStorage.removeItem("tw_user");
 }
 
+// Told once when the server no longer accepts the token; store.js then shows the sign-in page.
+let sessionOver = () => {};
+export const onSessionOver = (listener) => (sessionOver = listener);
+
 // ---- core request helper -------------------------------------------------
 // Adds the token, sends JSON, and turns any non-2xx response into a
 // thrown Error whose .message is something you can show in the UI.
 
-async function request(path, { method = "GET", body, auth = true } = {}) {
+async function request(path, { method = "GET", body, file, binary, auth = true } = {}) {
   const token = auth ? getToken() : null;
   const send = globalThis.window?.api?.request ?? browserRequest;
-  const { status, data, error } = await send({ path, method, token, body });
+  const { status, data, error } = await send({ path, method, token, body, file, binary });
   if (error) throw new Error(error);
 
   if (status < 200 || status > 299) {
     // A stale/expired token: forget it so the app falls back to the login screen.
     // Only that token: the user may have signed in again while we were waiting.
-    if (status === 401 && auth && getToken() === token) clearSession();
+    if (status === 401 && auth && token && getToken() === token) {
+      clearSession();
+      sessionOver();
+    }
     throw new Error(extractError(data ?? {}, status));
   }
   return data;
@@ -99,13 +106,97 @@ export async function logout() {
   }
 }
 
-export async function listUsers() {
-  return request("/users/list/");
+export async function changePassword(oldPassword, newPassword) {
+  return request("/password/", { method: "POST", body: { old_password: oldPassword, new_password: newPassword } });
 }
 
-// Without an id: my newest messages from all conversations.
-export async function getHistory(withUserId) {
-  return request(withUserId ? `/messages/history/?with=${withUserId}` : "/messages/history/");
+// chat is always "u5" (direct messages with user 5) or "g3" (group 3).
+
+// { me, users, groups } with unread counts: everything the sidebar needs.
+export async function getOverview() {
+  return request("/overview/");
+}
+
+// The newest 50 messages; before = 50 older ones; since = everything from that id on.
+export async function getHistory(chat, { before, since } = {}) {
+  const extra = before ? `&before=${before}` : since ? `&since=${since}` : "";
+  return request(`/messages/history/?chat=${chat}${extra}`);
+}
+
+export async function searchMessages(words) {
+  return request(`/messages/search/?q=${encodeURIComponent(words)}`);
+}
+
+export async function editMessage(msgId, content) {
+  return request(`/messages/${msgId}/`, { method: "PATCH", body: { content } });
+}
+
+export async function deleteMessage(msgId) {
+  return request(`/messages/${msgId}/`, { method: "DELETE" });
+}
+
+// The same emoji a second time takes it back.
+export async function react(msgId, emoji) {
+  return request(`/messages/${msgId}/react/`, { method: "POST", body: { emoji } });
+}
+
+export async function markRead(chat, messageId) {
+  return request("/read/", { method: "POST", body: { chat, message_id: messageId } });
+}
+
+export async function sendTyping(chat) {
+  return request("/typing/", { method: "POST", body: { chat } });
+}
+
+export async function createGroup(name, isPublic, memberIds) {
+  return request("/groups/", { method: "POST", body: { name, is_public: isPublic, member_ids: memberIds } });
+}
+
+export async function addMembers(groupId, memberIds) {
+  return request(`/groups/${groupId}/members/`, { method: "POST", body: { member_ids: memberIds } });
+}
+
+export async function joinGroup(groupId) {
+  return request(`/groups/${groupId}/join/`, { method: "POST" });
+}
+
+export async function leaveGroup(groupId) {
+  return request(`/groups/${groupId}/leave/`, { method: "POST" });
+}
+
+export async function setStatus(status) {
+  return request("/profile/", { method: "PATCH", body: { status } });
+}
+
+// bytes: a small JPEG, or null to remove the photo.
+export async function setPhoto(bytes) {
+  return bytes
+    ? request("/profile/photo/", { method: "POST", file: { name: "photo.jpg", bytes } })
+    : request("/profile/photo/", { method: "DELETE" });
+}
+
+export async function getPhoto(userId) {
+  return request(`/users/${userId}/photo/`, { binary: true });
+}
+
+// Call set-up between two apps, see call.js. Resolves to { online }.
+export async function sendSignal(chat, callId, kind, data = null) {
+  return request("/calls/signal/", { method: "POST", body: { chat, call_id: callId, kind, data } });
+}
+
+// seconds: null if nobody answered.
+export async function logCall(chat, callId, video, seconds) {
+  return request("/calls/log/", { method: "POST", body: { chat, call_id: callId, video, seconds } });
+}
+
+// Only in the desktop app. Resolves to { id, name, size }; a UCP message with this
+// id then makes the file appear in the chat.
+export async function uploadFile(chat, name, bytes) {
+  return request(`/files/?chat=${chat}`, { method: "POST", file: { name, bytes } });
+}
+
+export async function downloadFile(id) {
+  return request(`/files/${id}/`, { binary: true });
 }
 
 // Sending goes over UCP, not HTTP: see outbox.js.

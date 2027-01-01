@@ -15,7 +15,6 @@ function Button({ children, onClick, variant = "primary", fullWidth = false, dis
     gap: "8px",
     width: fullWidth ? "100%" : "auto",
     transition: "opacity 0.2s",
-    ...style,
   };
 
   // Orange button style (primary)
@@ -23,6 +22,7 @@ function Button({ children, onClick, variant = "primary", fullWidth = false, dis
     ...baseStyle,
     backgroundColor: "var(--orange)",
     color: "white",
+    ...style,
   };
 
   // Dark button style (secondary)
@@ -31,6 +31,7 @@ function Button({ children, onClick, variant = "primary", fullWidth = false, dis
     backgroundColor: "var(--bg-card)",
     color: "var(--text-white)",
     border: "1px solid var(--border-color)",
+    ...style,
   };
 
   return (

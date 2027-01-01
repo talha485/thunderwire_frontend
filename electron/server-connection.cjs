@@ -2,6 +2,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { ApiClient } = require("./api-client.cjs");
+const { LiveUpdates } = require("./live.cjs");
 const { UCPClient } = require("./ucp/engine.cjs");
 const { fingerprint } = require("./ucp/crypto.cjs");
 const { encodeMessage } = require("./ucp/message.cjs");
@@ -24,7 +25,9 @@ class ServerConnection {
   #lossRate = 0;
 
   // host: overrides the saved address, e.g. from the command line.
-  constructor(folder, { host, ucpPort = 9000, apiPort = 8443 } = {}) {
+  // onLive(event): everything that the server reports by itself, see live.cjs.
+  constructor(folder, { host, ucpPort = 9000, apiPort = 8443, onLive = () => {} } = {}) {
+    this.live = new LiveUpdates((request) => this.api.stream({ path: "/live/", ...request }), onLive);
     fs.mkdirSync(folder, { recursive: true });
     this.#knownFile = path.join(folder, "known_servers.json");
     this.#hostFile = path.join(folder, "server.json");
@@ -49,6 +52,7 @@ class ServerConnection {
   }
 
   #use(host) {
+    this.live.stop();
     this.ucp?.close();
     this.#started = undefined;
     this.host = host;
@@ -92,10 +96,10 @@ class ServerConnection {
     this.#lossRate = rate;
   }
 
-  async send({ msgId, token, recipientId, text }) {
+  async send({ msgId, token, chat, text, fileId, replyTo }) {
     try {
       const { ucp } = this;
-      const payload = encodeMessage({ token, recipientId, text });
+      const payload = encodeMessage({ token, chat, text, fileId, replyTo });
       this.#started ??= ucp.start(this.host, this.ucpPort).catch((err) => {
         if (this.ucp === ucp) this.#started = undefined; // try again on the next send
         throw err;
@@ -122,6 +126,7 @@ class ServerConnection {
   }
 
   close() {
+    this.live.stop();
     this.ucp.close();
   }
 }

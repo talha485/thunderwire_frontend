@@ -20,6 +20,18 @@ async function startServer(t, name, port = 0) {
   const { pem } = certificates[name];
   const seen = [];
   const server = https.createServer({ key: pem, cert: pem }, async (req, res) => {
+    if (req.url === "/api/live/") {
+      seen.push(req.headers.authorization);
+      if (req.headers.authorization !== "Bearer good") return res.writeHead(401).end("{}");
+      res.writeHead(200).write('{"type":"hello"}\n{"type":"pi');
+      return setTimeout(() => res.end(`ng"}\n{"type":"n","n":${seen.length},"text":"سلام"}\n`), 50);
+    }
+    if (req.url === "/api/files/1/") return res.writeHead(200).end(Buffer.from([0, 255, 123]));
+    if (req.url === "/api/files/") {
+      const chunks = await req.toArray();
+      seen.push({ name: req.headers["content-disposition"], bytes: [...Buffer.concat(chunks)] });
+      return res.writeHead(201).end('{"id":"1"}');
+    }
     let body = "";
     for await (const chunk of req) body += chunk;
     seen.push({ url: req.url, method: req.method, token: req.headers.authorization, body });
@@ -47,6 +59,38 @@ test("requests carry the token and body, and any answer is reported", async (t) 
   assert.deepEqual(server.seen, [{ url: "/api/x/?with=2", method: "POST", token: "Bearer abc", body: '{"a":"سلام"}' }]);
   assert.deepEqual(await api.request({ path: "/logout/", method: "POST" }), { status: 204, data: null });
   assert.deepEqual(await api.request({ path: "/broken/" }), { status: 500, data: null });
+});
+
+test("files are sent and received byte by byte", async (t) => {
+  const server = await startServer(t, "server");
+  const { api } = connect(t, folder(t), { apiPort: server.port });
+  const file = { name: "it's (1) سلام.png", bytes: new Uint8Array([0, 255, 10]) };
+  assert.deepEqual(await api.request({ path: "/files/", method: "POST", file }), { status: 201, data: { id: "1" } });
+  assert.deepEqual(server.seen, [{
+    name: "attachment; filename*=UTF-8''it%27s%20%281%29%20%D8%B3%D9%84%D8%A7%D9%85.png", bytes: [0, 255, 10],
+  }]);
+  assert.deepEqual([...(await api.request({ path: "/files/1/", binary: true })).data], [0, 255, 123]);
+});
+
+test("live updates arrive line by line, reconnect, and stop", async (t) => {
+  const server = await startServer(t, "server");
+  const events = [];
+  const connection = connect(t, folder(t), { apiPort: server.port, onLive: (event) => events.push(event) });
+  const until = async (count) => {
+    while (events.length < count) await new Promise((resolve) => setTimeout(resolve, 20));
+  };
+  connection.live.start("good");
+  await until(5);
+  assert.deepEqual(events.slice(0, 5), [ // the server ends every request after one event
+    { type: "hello" }, { type: "n", n: 1, text: "سلام" }, { type: "offline", status: undefined },
+    { type: "hello" }, { type: "n", n: 2, text: "سلام" },
+  ]);
+  connection.live.start("expired");
+  events.length = 0;
+  await until(1);
+  await new Promise((resolve) => setTimeout(resolve, 700)); // no second try with a dead token
+  assert.deepEqual(events, [{ type: "offline", status: 401 }]);
+  connection.live.stop();
 });
 
 test("a different certificate is refused before anything is sent", async (t) => {

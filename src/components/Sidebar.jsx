@@ -1,185 +1,194 @@
-import { useState } from "react";
-import Logo from "../components/Logo";
-import Avatar from "../components/Avatar";
-import { initialsOf, colorFor } from "../utils";
+import { useEffect, useState } from "react";
+import Logo from "./Logo";
+import Avatar from "./Avatar";
+import { IconButton } from "./Icon";
+import { GroupSign } from "./Groups";
+import { joinGroup, searchMessages } from "../api";
+import { byActivity, chatOf, findChat, openChat, openMessage, refresh, useStore } from "../store";
+import { formatTime } from "../utils";
 
-// Sidebar component - the left panel in the chat screen
-// Shows logo, search, the list of other users (as direct messages), and
-// the logged-in user's profile row at the bottom.
-function Sidebar({ users, unread, activeUserId, onSelectUser, currentUser, navigate }) {
+const SEARCH_DELAY_MS = 300;
+
+// Sidebar - the left panel: search, channels and groups, people, and my own row.
+function Sidebar({ me, onSettings, onNewGroup }) {
+  const store = useStore();
   const [search, setSearch] = useState("");
+  const [found, setFound] = useState([]); // messages that contain the search words
+  const [problem, setProblem] = useState("");
+  const words = search.trim();
 
-  const visibleUsers = users.filter((u) =>
-    u.username.toLowerCase().includes(search.toLowerCase())
-  );
+  useEffect(() => {
+    setFound([]);
+    if (words.length < 2) return;
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      searchMessages(words).then((messages) => !cancelled && setFound(messages), () => {});
+    }, SEARCH_DELAY_MS);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [words]);
 
-  const sidebarStyle = {
-    width: "260px",
-    backgroundColor: "var(--bg-sidebar)",
-    height: "100vh",
-    display: "flex",
-    flexDirection: "column",
-    borderRight: "1px solid var(--border-color)",
-    flexShrink: 0,
+  const join = async (group) => {
+    setProblem("");
+    try {
+      await joinGroup(group.id);
+      await refresh();
+      openChat(`g${group.id}`);
+    } catch (err) {
+      setProblem(err.message);
+    }
   };
 
-  const topBarStyle = {
-    padding: "14px 16px",
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "space-between",
-    borderBottom: "1px solid var(--border-color)",
-  };
-
-  const searchStyle = {
-    margin: "10px 12px",
-    display: "flex",
-    alignItems: "center",
-    gap: "8px",
-    backgroundColor: "var(--bg-input)",
-    borderRadius: "8px",
-    padding: "8px 12px",
-    border: "1px solid var(--border-color)",
-  };
-
-  const sectionLabelStyle = {
-    fontSize: "11px",
-    fontWeight: "700",
-    color: "var(--text-gray)",
-    letterSpacing: "0.8px",
-    textTransform: "uppercase",
-    padding: "14px 16px 6px 16px",
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "space-between",
-  };
+  const matches = (name) => name.toLowerCase().includes(words.toLowerCase());
+  const users = store.users.filter((u) => matches(u.username)).sort(byActivity);
+  const groups = store.groups.filter((g) => matches(g.name));
+  const joined = groups.filter((g) => g.joined).sort(byActivity);
+  const others = groups.filter((g) => !g.joined);
 
   return (
-    <div style={sidebarStyle}>
-      {/* Top - Logo */}
-      <div style={topBarStyle}>
+    <div
+      style={{
+        width: "270px",
+        backgroundColor: "var(--bg-sidebar)",
+        height: "100vh",
+        display: "flex",
+        flexDirection: "column",
+        borderRight: "1px solid var(--border-color)",
+        flexShrink: 0,
+      }}
+    >
+      <div style={{ padding: "14px 16px", borderBottom: "1px solid var(--border-color)" }}>
         <Logo size="small" />
       </div>
 
-      {/* Search bar - filters the user list */}
-      <div style={searchStyle}>
-        <span style={{ color: "var(--text-gray)", fontSize: "13px" }}>🔍</span>
+      <div style={{ padding: "10px 12px" }}>
         <input
-          placeholder="Search people..."
+          className="text-input"
+          placeholder="🔍 Search people and messages..."
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          style={{
-            background: "none",
-            border: "none",
-            outline: "none",
-            color: "var(--text-white)",
-            fontSize: "13px",
-            flex: 1,
-          }}
+          style={{ fontSize: "13px", padding: "8px 12px" }}
         />
+        {!store.live && store.loaded && window.live && (
+          <div className="hint" style={{ padding: "8px 4px 0" }}>Connecting to the server...</div>
+        )}
+        {problem && <div style={{ color: "var(--red)", fontSize: "12px", padding: "8px 4px 0" }}>{problem}</div>}
       </div>
 
-      {/* Scrollable list */}
-      <div style={{ flex: 1, overflowY: "auto" }}>
-        <div style={sectionLabelStyle}>
-          <span>Direct Messages</span>
-          <span style={{ color: "var(--text-gray)", fontWeight: "400" }}>{users.length}</span>
-        </div>
+      <div style={{ flex: 1, overflowY: "auto", paddingBottom: "12px" }}>
+        <SectionTitle title="Channels and groups">
+          <IconButton name="plus" label="New channel or group" size={15} onClick={onNewGroup} style={{ padding: "3px" }} />
+        </SectionTitle>
+        {joined.map((group) => (
+          <ChatRow key={group.id} name={group.name} unread={group.unread} active={store.active === `g${group.id}`} onClick={() => openChat(`g${group.id}`)}>
+            <GroupSign isPublic={group.is_public} size={28} />
+          </ChatRow>
+        ))}
+        {others.map((group) => (
+          <ChatRow key={group.id} name={group.name} muted onClick={() => join(group)} action="Join">
+            <GroupSign isPublic size={28} />
+          </ChatRow>
+        ))}
+        {groups.length === 0 && <p className="hint" style={{ padding: "2px 16px 6px" }}>{words ? "No match." : "None yet. Press + to create one."}</p>}
 
-        {visibleUsers.length === 0 && (
-          <p style={{ padding: "8px 16px", fontSize: "13px", color: "var(--text-gray)" }}>
-            {users.length === 0 ? "No other users yet. Register a second account." : "No match."}
-          </p>
+        <SectionTitle title="Direct messages">
+          <span style={{ fontWeight: "400" }}>{users.length}</span>
+        </SectionTitle>
+        {users.map((user) => (
+          <ChatRow key={user.id} name={user.username} unread={user.unread} active={store.active === `u${user.id}`} onClick={() => openChat(`u${user.id}`)}>
+            <Avatar user={user} size={32} online={user.online} />
+          </ChatRow>
+        ))}
+        {users.length === 0 && store.loaded && (
+          <p className="hint" style={{ padding: "2px 16px" }}>{words ? "No match." : "No other users yet. Register a second account."}</p>
         )}
 
-        {visibleUsers.map((user) => (
-          <DMItem
-            key={user.id}
-            user={user}
-            unread={unread[user.id]}
-            isActive={user.id === activeUserId}
-            onClick={() => onSelectUser(user)}
-          />
-        ))}
+        {found.length > 0 && <SectionTitle title="Messages" />}
+        {found.map((message) => {
+          const key = chatOf(message, me.id);
+          return (
+            <div key={message.id} className="row" style={{ padding: "8px 16px", display: "block" }} onClick={() => openMessage(key, message.id)}>
+              <div className="hint truncate">
+                {message.sender.username} in {findChat(store, key)?.name ?? "a chat"} · {formatTime(message.timestamp)}
+              </div>
+              <div className="truncate" style={{ fontSize: "13px" }}>{excerpt(message.content, words)}</div>
+            </div>
+          );
+        })}
       </div>
 
-      {/* Bottom - logged-in user profile, opens settings */}
-      <div
-        style={{
-          padding: "12px 14px",
-          borderTop: "1px solid var(--border-color)",
-          display: "flex",
-          alignItems: "center",
-          gap: "10px",
-          cursor: "pointer",
-        }}
-        onClick={() => navigate("settings")}
-      >
-        <Avatar
-          initials={initialsOf(currentUser.username)}
-          color={colorFor(currentUser.username)}
-          size={34}
-        />
+      <div className="row" onClick={onSettings} style={{ padding: "12px 14px", borderTop: "1px solid var(--border-color)" }}>
+        <Avatar user={me} size={34} />
         <div style={{ flex: 1, minWidth: 0 }}>
-          <div className="truncate" style={{ fontSize: "13px", fontWeight: "600" }}>{currentUser.username}</div>
-          <div style={{ fontSize: "11px", color: "var(--text-gray)" }}>Settings</div>
+          <div className="truncate" style={{ fontSize: "13px", fontWeight: "600" }}>{me.username}</div>
+          <div className="hint truncate" style={{ fontSize: "11px" }}>{me.status || "Settings"}</div>
         </div>
-        <span style={{ color: "var(--text-gray)", fontSize: "14px" }}>⚙</span>
+        <span style={{ color: "var(--text-gray)" }}>⚙</span>
       </div>
     </div>
   );
 }
 
-// DMItem - a single user row. Clicking it opens that conversation.
-function DMItem({ user, unread, isActive, onClick }) {
-  const style = {
-    display: "flex",
-    alignItems: "center",
-    gap: "10px",
-    padding: "8px 16px",
-    cursor: "pointer",
-    backgroundColor: isActive ? "rgba(249,115,22,0.15)" : "transparent",
-    borderLeft: isActive ? "3px solid var(--orange)" : "3px solid transparent",
-    transition: "background-color 0.15s",
-  };
+// The part of a long message around the words that were found.
+function excerpt(text, words) {
+  const at = text.toLowerCase().indexOf(words.toLowerCase());
+  return at > 20 ? `...${text.slice(at - 15)}` : text;
+}
 
+function SectionTitle({ title, children }) {
   return (
     <div
-      style={style}
-      onClick={onClick}
-      onMouseOver={(e) => {
-        if (!isActive) e.currentTarget.style.backgroundColor = "var(--bg-hover)";
-      }}
-      onMouseOut={(e) => {
-        if (!isActive) e.currentTarget.style.backgroundColor = "transparent";
+      style={{
+        fontSize: "11px",
+        fontWeight: "700",
+        color: "var(--text-gray)",
+        letterSpacing: "0.8px",
+        textTransform: "uppercase",
+        padding: "12px 16px 6px",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "space-between",
       }}
     >
-      <Avatar initials={initialsOf(user.username)} color={colorFor(user.username)} size={34} />
+      <span>{title}</span>
+      {children}
+    </div>
+  );
+}
+
+function ChatRow({ name, unread, active, muted, action, onClick, children }) {
+  return (
+    <div
+      className="row"
+      onClick={onClick}
+      style={{
+        padding: "6px 16px",
+        backgroundColor: active ? "rgba(249,115,22,0.15)" : undefined,
+        borderLeft: `3px solid ${active ? "var(--orange)" : "transparent"}`,
+        opacity: muted ? 0.75 : 1,
+      }}
+    >
+      {children}
       <span
         className="truncate"
-        title={user.username}
+        title={name}
         style={{
           flex: 1,
-          fontSize: "14px",
-          color: isActive || unread ? "var(--text-white)" : "var(--text-light)",
-          fontWeight: isActive || unread ? "600" : "400",
+          color: active || unread ? "var(--text-white)" : "var(--text-light)",
+          fontWeight: active || unread ? "600" : "400",
         }}
       >
-        {user.username}
+        {name}
       </span>
-      {unread && (
+      {action && <span style={{ color: "var(--orange)", fontSize: "12px", fontWeight: "600" }}>{action}</span>}
+      {unread > 0 && (
         <span
           title={`${unread} unread`}
-          style={{
-            backgroundColor: "var(--orange)",
-            color: "white",
-            borderRadius: "10px",
-            padding: "1px 7px",
-            fontSize: "11px",
-            fontWeight: "700",
-          }}
+          style={{ backgroundColor: "var(--orange)", color: "white", borderRadius: "10px", padding: "1px 7px", fontSize: "11px", fontWeight: "700" }}
         >
-          {unread}
+          {unread > 99 ? "99+" : unread}
         </span>
       )}
     </div>

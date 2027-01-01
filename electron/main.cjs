@@ -4,9 +4,10 @@
 //
 // .cjs because package.json has "type": "module" and this file uses require().
 
-const { app, BrowserWindow, ipcMain, Notification } = require("electron");
+const { app, BrowserWindow, desktopCapturer, dialog, ipcMain, Notification, session, shell } = require("electron");
 const path = require("path");
 const { ServerConnection } = require("./server-connection.cjs");
+const { safeName, writeReceivedFile } = require("./save-file.cjs");
 
 const DEV_URL = "http://127.0.0.1:5173"; // must match vite.config.js server.host/port
 
@@ -27,15 +28,25 @@ app.setAppUserModelId("com.thunderwire.app");
 // Must be set BEFORE app is ready.
 app.setPath("userData", path.join(app.getPath("appData"), `thunderwire-${instance}`));
 
+// Calls go directly between two computers of the same network. Chromium would hide
+// their addresses behind ".local" names, which many networks cannot look up.
+app.commandLine.appendSwitch("disable-features", "WebRtcHideLocalIpsWithMdns");
+app.commandLine.appendSwitch("autoplay-policy", "no-user-gesture-required"); // the ringtone
+
 // ---- server connection ------------------------------------------------------
 // preload.cjs exposes only the functions below to the page.
 const server = new ServerConnection(app.getPath("userData"), {
   host: option("host"),
   ucpPort: Number(option("ucp-port") || 9000), // must match run_ucp_server --port
   apiPort: Number(option("api-port") || 8443), // must match run_https_server --port
+  onLive: (event) => {
+    for (const win of BrowserWindow.getAllWindows()) win.webContents.send("live:event", event);
+  },
 });
 
 ipcMain.handle("api:request", (_event, request) => server.api.request(request));
+ipcMain.handle("live:start", (_event, token) => server.live.start(token));
+ipcMain.handle("live:stop", () => server.live.stop());
 ipcMain.handle("ucp:send", (_event, message) => server.send(message));
 ipcMain.handle("server:settings", () => server.settings());
 ipcMain.handle("server:set-host", (_event, host) => {
@@ -55,13 +66,31 @@ ipcMain.handle("ucp:set-loss-rate", (_event, rate) => {
   return server.settings();
 });
 
+ipcMain.handle("desktop:save-file", async (event, { name, bytes }) => {
+  const { canceled, filePath } = await dialog.showSaveDialog(BrowserWindow.fromWebContents(event.sender), {
+    defaultPath: path.join(app.getPath("downloads"), safeName(name)),
+  });
+  if (canceled) return { saved: false };
+  try {
+    await writeReceivedFile(filePath, bytes);
+    return { saved: true };
+  } catch (err) {
+    return { error: `Cannot save the file: ${err.message}` };
+  }
+});
+
 // ---- new messages while the window is in the background -----------------------
 const shown = new Set(); // keeps notifications alive, otherwise clicks get lost
 
-ipcMain.handle("desktop:notify", (event, { peer, text }) => {
+// chat: opened when the notification is clicked. urgent: a call, so show the window too.
+ipcMain.handle("desktop:notify", (event, { title, text, chat, urgent }) => {
   const win = BrowserWindow.fromWebContents(event.sender);
   win.flashFrame(true); // the taskbar button, until the window is opened
-  const notification = new Notification({ title: `${peer.username} - ThunderWire`, body: text.slice(0, 150) });
+  if (urgent) {
+    if (win.isMinimized()) win.restore();
+    win.moveTop();
+  }
+  const notification = new Notification({ title: `${title} - ThunderWire`, body: text.slice(0, 150) });
   shown.add(notification);
   notification.on("close", () => shown.delete(notification));
   notification.on("click", () => {
@@ -69,10 +98,46 @@ ipcMain.handle("desktop:notify", (event, { peer, text }) => {
     if (win.isDestroyed()) return;
     if (win.isMinimized()) win.restore();
     win.focus();
-    win.webContents.send("desktop:open-chat", peer);
+    win.webContents.send("desktop:open-chat", chat);
   });
   notification.show();
 });
+
+// ---- calls: camera, microphone and screen -------------------------------------
+let chosenScreen = null; // picked in our own list, see ScreenPicker.jsx
+
+ipcMain.handle("desktop:screens", async () => {
+  const sources = await desktopCapturer.getSources({
+    types: ["screen", "window"], thumbnailSize: { width: 320, height: 180 },
+  });
+  return sources.map(({ id, name, thumbnail }) => ({ id, name, picture: thumbnail.toDataURL() }));
+});
+ipcMain.handle("desktop:choose-screen", (_event, id) => {
+  chosenScreen = id;
+});
+
+function setUpPermissions() {
+  session.defaultSession.setPermissionRequestHandler((_page, permission, answer) =>
+    answer(["media", "fullscreen", "clipboard-sanitized-write"].includes(permission)));
+  session.defaultSession.setDisplayMediaRequestHandler(async (_request, answer) => {
+    const sources = chosenScreen ? await desktopCapturer.getSources({ types: ["screen", "window"] }) : [];
+    const source = sources.find(({ id }) => id === chosenScreen);
+    chosenScreen = null; // every sharing needs a new choice
+    if (source) answer({ video: source });
+    else answer(null); // refuses
+  });
+}
+
+// Links in messages open in the normal browser, never inside the app.
+function keepOutside(win) {
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) shell.openExternal(url);
+    return { action: "deny" };
+  });
+  win.webContents.on("will-navigate", (event, url) => {
+    if (url !== win.webContents.getURL()) event.preventDefault();
+  });
+}
 
 function createWindow() {
   const win = new BrowserWindow({
@@ -90,6 +155,7 @@ function createWindow() {
     },
   });
 
+  keepOutside(win);
   win.on("focus", () => win.flashFrame(false));
 
   // Keep our own title; otherwise the page's <title> overwrites it.
@@ -111,7 +177,10 @@ function createWindow() {
 // Two copies with the same data folder would share one sign-in, so a second start
 // only brings the open window to the front. Instances A and B have their own folders.
 if (app.requestSingleInstanceLock()) {
-  app.whenReady().then(createWindow);
+  app.whenReady().then(() => {
+    setUpPermissions();
+    createWindow();
+  });
   app.on("second-instance", () => {
     const [win] = BrowserWindow.getAllWindows();
     if (win?.isMinimized()) win.restore();
@@ -123,5 +192,6 @@ if (app.requestSingleInstanceLock()) {
 
 // On Windows/Linux the app exits when the last window closes.
 app.on("window-all-closed", () => {
-  if (process.platform !== "darwin") app.quit();
+  // A moment later, so that "I hung up" still reaches the other person.
+  if (process.platform !== "darwin") setTimeout(() => app.quit(), 700);
 });

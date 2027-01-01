@@ -63,7 +63,7 @@ function LandingPage({ navigate }) {
 
         {/* Main tagline text */}
         <p style={taglineStyle}>
-          Direct messages for your team, built on <strong>UCP</strong>, our own
+          Chat, files and calls for your team. Messages are sent with <strong>UCP</strong>, our own
           reliable protocol over UDP —{" "}
           <strong>every message is delivered or reported.</strong>
         </p>
@@ -104,14 +104,14 @@ function LandingPage({ navigate }) {
         />
         <FeatureCard
           icon="💬"
-          title="Direct messages"
-          description="One-to-one chat with your team"
+          title="Chat, channels and files"
+          description="Direct messages, groups, pictures and voice messages"
           iconBg="#1e3a5f"
         />
         <FeatureCard
-          icon="📶"
-          title="Delivery status"
-          description="See sent, delivered and failed messages"
+          icon="📹"
+          title="Voice and video calls"
+          description="Directly between two computers, with screen sharing"
           iconBg="#3b1f6e"
         />
       </div>

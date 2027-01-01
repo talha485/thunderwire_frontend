@@ -6,14 +6,25 @@ contextBridge.exposeInMainWorld("api", {
   request: (request) => ipcRenderer.invoke("api:request", request),
 });
 
+// Returns a function that stops listening.
+const listen = (channel) => (callback) => {
+  const listener = (_event, value) => callback(value);
+  ipcRenderer.on(channel, listener);
+  return () => ipcRenderer.removeListener(channel, listener);
+};
+
+contextBridge.exposeInMainWorld("live", {
+  start: (token) => ipcRenderer.invoke("live:start", token),
+  stop: () => ipcRenderer.invoke("live:stop"),
+  onEvent: listen("live:event"),
+});
+
 contextBridge.exposeInMainWorld("desktop", {
   notify: (message) => ipcRenderer.invoke("desktop:notify", message),
-  // Calls back with the person whose notification was clicked. Returns a stop function.
-  onOpenChat: (callback) => {
-    const listener = (_event, peer) => callback(peer);
-    ipcRenderer.on("desktop:open-chat", listener);
-    return () => ipcRenderer.removeListener("desktop:open-chat", listener);
-  },
+  saveFile: (file) => ipcRenderer.invoke("desktop:save-file", file), // { name, bytes }, asks where
+  onOpenChat: listen("desktop:open-chat"), // the chat whose notification was clicked
+  screens: () => ipcRenderer.invoke("desktop:screens"),
+  chooseScreen: (id) => ipcRenderer.invoke("desktop:choose-screen", id),
 });
 
 contextBridge.exposeInMainWorld("ucp", {

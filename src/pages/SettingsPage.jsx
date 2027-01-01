@@ -1,18 +1,23 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import Logo from "../components/Logo";
 import Avatar from "../components/Avatar";
 import Button from "../components/Button";
-import { getCurrentUser, logout } from "../api";
-import { initialsOf, colorFor } from "../utils";
+import { changePassword, getCurrentUser, getToken, logout, setPhoto, setStatus } from "../api";
+import { hangUp } from "../call";
+import { makePhoto } from "../files";
+import { refresh, useStore } from "../store";
 import { getTheme, setTheme } from "../theme";
 
 // SettingsPage - Screen 6 - Profile settings
 function SettingsPage({ navigate }) {
-  const me = getCurrentUser();
+  const store = useStore();
+  const me = store.me ?? getCurrentUser();
 
   // POST /api/logout/ deletes the Session row server-side, then api.js clears
   // the token locally. Either way we end up on the landing page.
   const handleSignOut = async () => {
+    // The other side should stop ringing, but nobody has to wait long for that.
+    await Promise.race([hangUp(), new Promise((resolve) => setTimeout(resolve, 2000))]);
     try {
       await logout();
     } catch {
@@ -30,6 +35,7 @@ function SettingsPage({ navigate }) {
 
   const forgetServer = async () => {
     setUcp(await window.ucp.forgetServer());
+    window.live.start(getToken()); // forgetting closes all connections
   };
 
   const changeTheme = (name) => {
@@ -115,7 +121,7 @@ function SettingsPage({ navigate }) {
         >
           {/* Avatar */}
           <div style={{ position: "relative" }}>
-            <Avatar initials={initialsOf(me.username)} color={colorFor(me.username)} size={62} />
+            <Avatar user={me} size={62} />
           </div>
 
           {/* Name and id */}
@@ -135,13 +141,16 @@ function SettingsPage({ navigate }) {
           </Button>
         </div>
 
+        <ProfileSection me={me} loaded={store.loaded} />
+        <PasswordSection />
+
         {/* PROTOCOL section */}
         <SettingsSectionCard title="PROTOCOL (UCP)">
           {ucp ? (
             <>
               <SettingsTextRow title="Server" value={`${ucp.server} (UDP)`} />
               <SettingsTextRow
-                title="Encryption of sent messages"
+                title="Encryption of sent messages (UCP)"
                 value={ucp.connected ? "AES-256-GCM, connected" : "AES-256-GCM, starts with the first message"}
               />
               <SettingsTextRow
@@ -172,9 +181,10 @@ function SettingsPage({ navigate }) {
                 }
               />
               <SettingsTextRow
-                title="Sign-in and received messages"
+                title="Sign-in, files and received messages"
                 value={ucp.certificate ? `HTTPS, certificate ${ucp.certificate}` : "HTTPS"}
               />
+              <SettingsTextRow title="Calls" value="WebRTC (DTLS-SRTP), directly between the two computers" />
               <SettingsTextRow title="Retransmit timeout" value={`${ucp.timeoutMs / 1000} s, doubled for every retry`} />
               <SettingsTextRow title="Max retries" value={ucp.maxRetries} />
               <SettingsTextRow
@@ -212,6 +222,114 @@ function SettingsPage({ navigate }) {
         </SettingsSectionCard>
       </div>
     </div>
+  );
+}
+
+// ProfileSection - what other people see: photo and status
+function ProfileSection({ me, loaded }) {
+  const picker = useRef(null);
+  const [status, setStatusText] = useState(null); // null = not changed
+  const [note, setNote] = useState("");
+
+  const run = async (action, done) => {
+    setNote("");
+    try {
+      await action();
+      await refresh();
+      setNote(done);
+    } catch (err) {
+      setNote(err.message);
+    }
+  };
+  const choosePhoto = (file) =>
+    run(async () => {
+      const bytes = await makePhoto(file).catch(() => {
+        throw new Error("This file is not a picture that can be used.");
+      });
+      await setPhoto(bytes);
+    }, "Photo saved");
+
+  return (
+    <SettingsSectionCard title="PROFILE">
+      <SettingsTextRow
+        title="Photo"
+        value={
+          <span style={{ display: "flex", gap: "14px" }}>
+            <input
+              ref={picker}
+              type="file"
+              accept="image/png,image/jpeg,image/webp,image/gif"
+              aria-label="Photo file"
+              style={{ display: "none" }}
+              onChange={(e) => {
+                if (e.target.files[0]) choosePhoto(e.target.files[0]);
+                e.target.value = "";
+              }}
+            />
+            {window.desktop && <button className="link-button" onClick={() => picker.current.click()}>Choose</button>}
+            {me.photo > 0 && <button className="link-button" onClick={() => run(() => setPhoto(null), "Photo removed")}>Remove</button>}
+          </span>
+        }
+      />
+      <SettingsTextRow
+        title="Status"
+        value={
+          <span style={{ display: "flex", gap: "10px", alignItems: "center" }}>
+            <input
+              className="text-input"
+              aria-label="Status"
+              placeholder="For example: in a meeting"
+              maxLength={100}
+              disabled={!loaded}
+              value={status ?? me.status ?? ""}
+              onChange={(e) => setStatusText(e.target.value)}
+              style={{ width: "280px" }}
+            />
+            <button className="link-button" disabled={status === null} onClick={() => run(() => setStatus(status), "Status saved").then(() => setStatusText(null))}>Save</button>
+          </span>
+        }
+        isLast={true}
+      />
+      {note && <p className="hint" role="status" style={{ padding: "0 22px 14px" }}>{note}</p>}
+    </SettingsSectionCard>
+  );
+}
+
+function PasswordSection() {
+  const [oldPassword, setOldPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [note, setNote] = useState("");
+
+  const save = async () => {
+    setNote("");
+    try {
+      await changePassword(oldPassword, newPassword);
+      setOldPassword("");
+      setNewPassword("");
+      setNote("Password changed. Other devices are signed out.");
+    } catch (err) {
+      setNote(err.message);
+    }
+  };
+
+  const field = (label, value, onChange) => (
+    <input className="text-input" type="password" placeholder={label} aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} style={{ width: "190px" }} />
+  );
+  return (
+    <SettingsSectionCard title="PASSWORD">
+      <SettingsTextRow
+        title="Change password"
+        value={
+          <span style={{ display: "flex", gap: "10px", alignItems: "center" }}>
+            {field("Current password", oldPassword, setOldPassword)}
+            {field("New password", newPassword, setNewPassword)}
+            <button className="link-button" disabled={!oldPassword || !newPassword} onClick={save}>Save</button>
+          </span>
+        }
+        isLast={true}
+      />
+      {note && <p className="hint" role="status" style={{ padding: "0 22px 14px" }}>{note}</p>}
+    </SettingsSectionCard>
   );
 }
 

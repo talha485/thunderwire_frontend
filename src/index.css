@@ -73,3 +73,100 @@ body {
   white-space: nowrap;
   min-width: 0;
 }
+
+/* Shared small parts of the chat screens */
+button, input, textarea {
+  font-family: inherit;
+}
+:focus-visible {
+  outline: 2px solid var(--orange);
+  outline-offset: 1px;
+}
+.icon-button {
+  background: none;
+  border: none;
+  border-radius: 8px;
+  color: var(--text-gray);
+  cursor: pointer;
+  padding: 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.icon-button:hover:not(:disabled) {
+  background-color: var(--bg-hover);
+  color: var(--text-white);
+}
+.icon-button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.link-button {
+  background: none;
+  border: none;
+  color: inherit;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: underline;
+  padding: 0;
+  flex-shrink: 0;
+}
+.text-input {
+  background-color: var(--bg-input);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  color: var(--text-white);
+  font-size: 14px;
+  padding: 10px 12px;
+  width: 100%;
+}
+.hint {
+  color: var(--text-gray);
+  font-size: 12px;
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 8px;
+  font-size: 14px;
+  cursor: pointer;
+  min-width: 0;
+}
+.row:hover {
+  background-color: var(--bg-hover);
+}
+
+/* One message: its buttons appear when the mouse is over it */
+.message {
+  position: relative;
+}
+.message .actions {
+  opacity: 0;
+}
+.message:hover .actions,
+.message:focus-within .actions,
+.message .actions.open {
+  opacity: 1;
+}
+.message.found {
+  animation: found 2.5s ease-out;
+}
+@keyframes found {
+  from { background-color: rgba(249, 115, 22, 0.35); }
+  to { background-color: transparent; }
+}
+.reaction {
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  color: var(--text-light);
+  cursor: pointer;
+  font-size: 12px;
+  padding: 2px 8px;
+}
+.reaction.mine {
+  border-color: var(--orange);
+  background-color: rgba(249, 115, 22, 0.15);
+}

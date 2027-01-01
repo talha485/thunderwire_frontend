@@ -1,6 +1,5 @@
 import { useState, useEffect } from "react";
 import { clearOutbox } from "../outbox";
-import { forgetSeen } from "../unread";
 
 const linkStyle = {
   background: "none",
@@ -26,10 +25,8 @@ function ServerAddress() {
   const save = async () => {
     const result = await window.ucp.setHost(draft);
     if (result.error) return setError(result.error);
-    if (result.settings.host !== settings.host) {
-      clearOutbox();
-      forgetSeen();
-    }
+    // On another server the same user ids belong to other people.
+    if (result.settings.host !== settings.host) clearOutbox();
     setSettings(result.settings);
     setDraft(null);
     setError("");
