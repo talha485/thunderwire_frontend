@@ -192,11 +192,19 @@ export async function openMessage(chat, id) {
 }
 export const jumpDone = () => set({ jump: null });
 
-// The open chat counts as read while the window is in front.
+// The open chat counts as read while it is on the screen and the window is in
+// front. In Settings it stays open, but nobody sees it.
+let chatVisible = true;
+export function setChatVisible(visible) {
+  chatVisible = visible;
+  readActive();
+}
+const looking = () => chatVisible && document.hasFocus();
+
 const reading = {}; // chat -> id that the server was told
 function readActive() {
   const chat = state.active;
-  if (!chat || !document.hasFocus()) return;
+  if (!chat || !looking()) return;
   const newest = state.chats[chat]?.messages.at(-1)?.id ?? 0;
   if (!newest || reading[chat] === newest) return;
   reading[chat] = newest;
@@ -216,7 +224,7 @@ function change(chat, fields) {
 const quiet = (message) => message.is_call && !message.content.startsWith("Missed");
 
 function notify(chat, message) {
-  if (document.hasFocus() || message.sender.id === state.me?.id || quiet(message)) return;
+  if (looking() || message.sender.id === state.me?.id || quiet(message)) return;
   const entry = findChat(state, chat);
   const title = entry?.group ? `${message.sender.username} in ${entry.name}` : message.sender.username;
   window.desktop?.notify({ title, text: message.attachment ? `📎 ${message.content}` : message.content, chat });

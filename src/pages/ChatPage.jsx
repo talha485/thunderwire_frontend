@@ -5,6 +5,7 @@ import ErrorBanner from "../components/ErrorBanner";
 import { GroupSign, MembersDialog, NewGroupDialog } from "../components/Groups";
 import { IconButton } from "../components/Icon";
 import MessageList from "../components/MessageList";
+import PacketPanel from "../components/PacketPanel";
 import Sidebar from "../components/Sidebar";
 import { clearSession, editMessage, getCurrentUser, getToken, sendTyping } from "../api";
 import { startCall, useCall } from "../call";
@@ -14,6 +15,10 @@ import { dropUploads, retryUploads, sendFiles, useUploads } from "../uploads";
 import { presenceText } from "../utils";
 
 const TYPING_EVERY_MS = 3000;
+const PACKETS_KEY = "tw_packets"; // the packet screen stays open or closed
+
+let drafts = {}; // chat -> text that was not sent yet; not in the page, so it survives a visit to Settings
+export const clearDrafts = () => (drafts = {});
 
 // ChatPage - Screen 4, the main page after signing in. The data is in store.js
 // (from the server) and outbox.js (my messages that are still on their way).
@@ -28,7 +33,11 @@ function ChatPage({ navigate }) {
   const uploads = useUploads();
   const [dialog, setDialog] = useState(""); // "new" or "members"
   const typedAt = useRef(0);
-  const drafts = useRef({}); // chat -> text that was not sent yet
+  const [packets, setPackets] = useState(() => Boolean(window.ucp) && localStorage.getItem(PACKETS_KEY) === "1");
+  const showPackets = (show) => {
+    setPackets(show);
+    localStorage.setItem(PACKETS_KEY, show ? "1" : "0");
+  };
 
   // Nothing half-done may end up in another chat.
   useEffect(() => {
@@ -93,7 +102,7 @@ function ChatPage({ navigate }) {
       <Sidebar me={me} onSettings={() => navigate("settings")} onNewGroup={() => setDialog("new")} />
 
       <div style={{ flex: 1, display: "flex", flexDirection: "column", minWidth: 0 }}>
-        <ChatHeader chat={chat} onMembers={() => setDialog("members")} />
+        <ChatHeader chat={chat} onMembers={() => setDialog("members")} onPackets={() => showPackets(!packets)} />
 
         {(uploads.problem || uploads.failed.length > 0) && (
           <div style={{ padding: "10px 20px 0" }}>
@@ -133,8 +142,8 @@ function ChatPage({ navigate }) {
             <Composer
               key={`box-${chat.key}`}
               name={chat.group ? `#${chat.name}` : chat.name}
-              draft={drafts.current[chat.key] ?? ""}
-              onDraft={(text) => (drafts.current[chat.key] = text)}
+              draft={drafts[chat.key] ?? ""}
+              onDraft={(text) => (drafts[chat.key] = text)}
               mode={mode}
               onCancelMode={() => setMode(null)}
               onSend={handleSend}
@@ -149,6 +158,8 @@ function ChatPage({ navigate }) {
         )}
       </div>
 
+      {packets && <PacketPanel onClose={() => showPackets(false)} />}
+
       {dialog === "new" && <NewGroupDialog users={store.users} onClose={() => setDialog("")} />}
       {dialog === "members" && chat?.group && (
         <MembersDialog group={chat.group} users={store.users} me={me} onClose={() => setDialog("")} />
@@ -158,7 +169,7 @@ function ChatPage({ navigate }) {
 }
 
 // ChatHeader - who you are talking to, what they are doing, and the call buttons
-function ChatHeader({ chat, onMembers }) {
+function ChatHeader({ chat, onMembers, onPackets }) {
   const call = useCall();
   const canCall = Boolean(window.desktop) && ["idle", "ended"].includes(call.status);
   const typing = chat ? typingNames(chat.key) : [];
@@ -192,6 +203,7 @@ function ChatHeader({ chat, onMembers }) {
             </div>
           </div>
           <div style={{ display: "flex", gap: "4px" }}>
+            {window.ucp && <IconButton name="activity" label="Live UCP packets" onClick={onPackets} />}
             {chat.user ? (
               <>
                 <IconButton name="phone" label="Voice call" disabled={!canCall} onClick={() => startCall(chat.user, false)} />

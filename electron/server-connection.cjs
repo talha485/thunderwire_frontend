@@ -26,7 +26,9 @@ class ServerConnection {
 
   // host: overrides the saved address, e.g. from the command line.
   // onLive(event): everything that the server reports by itself, see live.cjs.
-  constructor(folder, { host, ucpPort = 9000, apiPort = 8443, onLive = () => {} } = {}) {
+  // onPacket(event): every UCP packet, see engine.cjs; only for showing it.
+  constructor(folder, { host, ucpPort = 9000, apiPort = 8443, onLive = () => {}, onPacket = () => {} } = {}) {
+    this.onPacket = onPacket;
     this.live = new LiveUpdates((request) => this.api.stream({ path: "/live/", ...request }), onLive);
     fs.mkdirSync(folder, { recursive: true });
     this.#knownFile = path.join(folder, "known_servers.json");
@@ -69,6 +71,7 @@ class ServerConnection {
     const ucpKey = known[this.#ucpName];
     this.ucp = new UCPClient({ trustedKey: ucpKey ? Buffer.from(ucpKey, "hex") : null });
     this.ucp.loss.rate = this.#lossRate;
+    this.ucp.on("packet", this.onPacket);
     const saveUcpKey = save(this.#ucpName);
     this.ucp.on("server-key", (key) => saveUcpKey(key.toString("hex")));
     this.api = new ApiClient({

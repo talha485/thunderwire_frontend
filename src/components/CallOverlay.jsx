@@ -103,8 +103,8 @@ function CallWindow({ call, peer }) {
       </div>
 
       <div style={{ flex: 1, minHeight: 0, position: "relative", display: "flex", alignItems: "center", justifyContent: "center" }}>
-        {/* Always there, because it also plays the sound. */}
-        <Video stream={call.remoteStream} label="Their picture" style={{ width: "100%", height: "100%", objectFit: "contain", opacity: remotePicture ? 1 : 0 }} />
+        <Audio stream={call.remoteSound} />
+        <Video stream={call.remoteStream} muted label="Their picture" style={{ width: "100%", height: "100%", objectFit: "contain", opacity: remotePicture ? 1 : 0 }} />
         {!remotePicture && (
           <div style={{ position: "absolute" }}>
             <Avatar user={peer} size={small ? 64 : 130} />
@@ -144,6 +144,14 @@ function Video({ stream, muted = false, label, style }) {
     element.current.srcObject = stream;
   }, [stream]);
   return <video ref={element} autoPlay playsInline muted={muted} aria-label={label} style={style} />;
+}
+
+function Audio({ stream }) {
+  const element = useRef(null);
+  useEffect(() => {
+    element.current.srcObject = stream;
+  }, [stream]);
+  return <audio ref={element} autoPlay aria-label="Their sound" />;
 }
 
 function ScreenPicker({ onPick, onClose }) {

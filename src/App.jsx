@@ -2,12 +2,13 @@ import { useEffect, useState } from "react";
 import LandingPage from "./pages/LandingPage";
 import LoginPage from "./pages/LoginPage";
 import RegisterPage from "./pages/RegisterPage";
-import ChatPage from "./pages/ChatPage";
+import ChatPage, { clearDrafts } from "./pages/ChatPage";
 import SettingsPage from "./pages/SettingsPage";
 import CallOverlay from "./components/CallOverlay";
 import { getToken } from "./api";
 import { hangUp } from "./call";
-import { openChat, start, stop } from "./store";
+import { clearPackets } from "./packets";
+import { openChat, setChatVisible, start, stop } from "./store";
 import { clearUploads } from "./uploads";
 
 // App is the main component that controls which page is shown
@@ -34,9 +35,12 @@ function App() {
       stopListening?.();
       hangUp();
       clearUploads();
+      clearDrafts();
+      clearPackets();
       stop();
     };
   }, [signedIn]);
+  useEffect(() => setChatVisible(currentPage === "chat"), [currentPage]);
 
   return (
     <div>

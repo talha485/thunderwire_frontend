@@ -32,6 +32,7 @@ function Dialog({ title, onClose, children, width = 420 }) {
           display: "flex",
           flexDirection: "column",
           backgroundColor: "var(--bg-main)",
+          color: "var(--text-white)", // the call window around it may use another one
           border: "1px solid var(--border-color)",
           borderRadius: "14px",
           padding: "18px 20px",

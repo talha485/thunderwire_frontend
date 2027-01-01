@@ -24,6 +24,7 @@ const idle = {
   muted: false, picture: "none", // what I send: none | camera | screen
   remote: { muted: false, picture: "none" },
   localStream: null, remoteStream: null,
+  remoteSound: null, // only the sound: a player that also gets a video line waits for its first picture
 };
 
 let state = idle;
@@ -50,6 +51,7 @@ function newCall({ id, peer, outgoing, video }) {
     timers: new Set(), lostTimer: null,
     sending: Promise.resolve(), // signals leave one after the other
     known: !outgoing, // the other side has got the offer
+    offered: false, // the offer has left, so the other side may be ringing
     cameraBefore: false, // the camera was on when screen sharing began
   };
   return call;
@@ -119,7 +121,10 @@ function createConnection(c) {
   const pc = (c.pc = new RTCPeerConnection({ iceServers: [] }));
   const remoteStream = new MediaStream();
   set({ remoteStream });
-  pc.ontrack = ({ track }) => remoteStream.addTrack(track);
+  pc.ontrack = ({ track }) => {
+    remoteStream.addTrack(track);
+    if (track.kind === "audio" && call === c) set({ remoteSound: new MediaStream([track]) });
+  };
   pc.onicecandidate = ({ candidate }) => candidate && call === c && signal(c, "ice", candidate.toJSON());
   pc.onconnectionstatechange = () => call === c && connectionChanged(c);
 
@@ -171,9 +176,11 @@ export async function startCall(peer, video) {
     c.lines = ["audio", "video"].map((kind) => pc.addTransceiver(tracks[kind] ?? kind, { direction: "sendrecv" }));
     await pc.setLocalDescription(await pc.createOffer());
     if (call !== c) return;
+    c.offered = true;
     const answer = await signal(c, "offer", { sdp: pc.localDescription.sdp, video });
     c.known = Boolean(answer);
-    if (call !== c || !answer) return;
+    // Their answer can be faster than the server's reply to our offer.
+    if (call !== c || !answer || state.status !== "calling") return;
     startRinging("outgoing");
     if (!answer.online) set({ note: `${peer.username} is offline right now. ${state.note}`.trim() });
   } catch (err) {
@@ -230,7 +237,7 @@ function end(note, { tell = true } = {}) {
     // an offer that is still on its way must arrive first.
     reports.push(c.known ? sendSignal(c.chat, c.id, "hangup").catch(() => {}) : signal(c, "hangup"));
   }
-  if (c.outgoing) {
+  if (c.outgoing && c.offered) {
     const seconds = state.startedAt ? Math.round((Date.now() - state.startedAt) / 1000) : null;
     reports.push(logCall(c.chat, c.id, c.video, seconds).catch(() => {}));
   }

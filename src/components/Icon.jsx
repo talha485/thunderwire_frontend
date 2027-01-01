@@ -15,6 +15,7 @@ const PATHS = {
   plus: "M12 5v14M5 12h14",
   close: "M18 6L6 18M6 6l12 12",
   lock: "M5 11h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2zM7 11V7a5 5 0 0 1 10 0v4",
+  activity: "M22 12h-4l-3 9L9 3l-3 9H2",
   shrink: "M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7",
   grow: "M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7",
 };

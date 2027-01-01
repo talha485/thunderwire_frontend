@@ -2,7 +2,8 @@ import { useState, useEffect, useRef } from "react";
 import Logo from "../components/Logo";
 import Avatar from "../components/Avatar";
 import Button from "../components/Button";
-import { changePassword, getCurrentUser, getToken, logout, setPhoto, setStatus } from "../api";
+import ServerAddress from "../components/ServerAddress";
+import { changePassword, clearSession, getCurrentUser, getToken, logout, setPhoto, setStatus } from "../api";
 import { hangUp } from "../call";
 import { makePhoto } from "../files";
 import { refresh, useStore } from "../store";
@@ -36,6 +37,12 @@ function SettingsPage({ navigate }) {
   const forgetServer = async () => {
     setUcp(await window.ucp.forgetServer());
     window.live.start(getToken()); // forgetting closes all connections
+  };
+
+  // The sign-in belongs to the old address and must not be sent to another server.
+  const signInAgain = () => {
+    clearSession();
+    navigate("login");
   };
 
   const changeTheme = (name) => {
@@ -183,6 +190,10 @@ function SettingsPage({ navigate }) {
               <SettingsTextRow
                 title="Sign-in, files and received messages"
                 value={ucp.certificate ? `HTTPS, certificate ${ucp.certificate}` : "HTTPS"}
+              />
+              <SettingsTextRow
+                title="Server address, e.g. on another network"
+                value={<ServerAddress onChanged={signInAgain} />}
               />
               <SettingsTextRow title="Calls" value="WebRTC (DTLS-SRTP), directly between the two computers" />
               <SettingsTextRow title="Retransmit timeout" value={`${ucp.timeoutMs / 1000} s, doubled for every retry`} />

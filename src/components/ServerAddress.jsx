@@ -12,7 +12,8 @@ const linkStyle = {
 
 // ServerAddress - small line under the login and register forms that shows which
 // server is used. Only in the desktop app; a browser has no window.ucp.
-function ServerAddress() {
+// onChanged: called after another address was saved.
+function ServerAddress({ onChanged }) {
   const [settings, setSettings] = useState(null);
   const [draft, setDraft] = useState(null); // text while editing, otherwise null
   const [error, setError] = useState("");
@@ -30,6 +31,7 @@ function ServerAddress() {
     setSettings(result.settings);
     setDraft(null);
     setError("");
+    if (result.settings.host !== settings.host) onChanged?.();
   };
 
   const forget = async () => setSettings(await window.ucp.forgetServer());

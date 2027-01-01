@@ -32,5 +32,6 @@ contextBridge.exposeInMainWorld("ucp", {
   getSettings: () => ipcRenderer.invoke("server:settings"),
   setHost: (host) => ipcRenderer.invoke("server:set-host", host),
   setLossRate: (rate) => ipcRenderer.invoke("ucp:set-loss-rate", rate),
+  onPacket: listen("ucp:packet"), // what the protocol does, for the live packet screen
   forgetServer: () => ipcRenderer.invoke("server:forget"),
 });

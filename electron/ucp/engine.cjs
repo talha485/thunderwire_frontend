@@ -97,7 +97,11 @@ class UCPClient extends EventEmitter {
         const { reply, attempts: tries } =
           await this.#exchange("DATA", datagram, msgId, session);
         attempts += tries;
-        if (!reply) return result("failed");
+        if (!reply) {
+          // Maybe the server cannot read our keys any more: make new ones next time.
+          if (this.#session === session) this.#session = null;
+          return result("failed");
+        }
         if (reply.type === PacketType.ACK) return result("acked");
         if (reply.payload[0] !== UNKNOWN_CONNECTION) {
           return result("rejected", { errorCode: reply.payload[0], error: reply.payload.toString("utf8", 1) });

@@ -4,6 +4,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const https = require("node:https");
+const net = require("node:net");
 const os = require("node:os");
 const path = require("node:path");
 const certificates = require("./test_certificates.json");
@@ -70,6 +71,36 @@ test("files are sent and received byte by byte", async (t) => {
     name: "attachment; filename*=UTF-8''it%27s%20%281%29%20%D8%B3%D9%84%D8%A7%D9%85.png", bytes: [0, 255, 10],
   }]);
   assert.deepEqual([...(await api.request({ path: "/files/1/", binary: true })).data], [0, 255, 123]);
+});
+
+// A slow network between the app and the server.
+async function slowNetwork(t, target, bytesPerSecond) {
+  const proxy = net.createServer((client) => {
+    const server = net.connect(target, "127.0.0.1");
+    server.pipe(client);
+    client.on("data", (data) => {
+      server.write(data);
+      client.pause();
+      setTimeout(() => client.resume(), (data.length / bytesPerSecond) * 1000);
+    });
+    client.on("close", () => server.destroy()).on("error", () => {});
+    server.on("close", () => client.destroy()).on("error", () => {});
+  });
+  await new Promise((resolve) => proxy.listen(0, "127.0.0.1", resolve));
+  t.after(() => proxy.close());
+  return proxy.address().port;
+}
+
+test("a slow upload is not cut off while it makes progress", async (t) => {
+  const server = await startServer(t, "server");
+  const { api } = connect(t, folder(t), { apiPort: await slowNetwork(t, server.port, 4e6) });
+  api.timeoutMs = 1000; // instead of 20 s
+  const startedAt = performance.now();
+  const bytes = new Uint8Array(12 * 2 ** 20);
+  const answer = await api.request({ path: "/files/", method: "POST", file: { name: "big", bytes } });
+  assert.equal(answer.status, 201);
+  assert.equal(server.seen[0].bytes.length, bytes.length);
+  assert.ok(performance.now() - startedAt > 3 * api.timeoutMs);
 });
 
 test("live updates arrive line by line, reconnect, and stop", async (t) => {

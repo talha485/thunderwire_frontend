@@ -116,6 +116,16 @@ test("server restart: all messages reconnect with one new handshake", async (t) 
   assert.equal(server.hellos, 2);
 });
 
+test("a message without any answer leads to a new handshake for the next one", async (t) => {
+  const { client, server } = await setup(t, (p, reply) => reply(), { timeoutMs: 40 });
+  await client.send(Buffer.from("before"));
+  server.silent = true;
+  assert.equal((await client.send(Buffer.from("lost"))).status, "failed");
+  server.silent = false;
+  assert.equal((await client.send(Buffer.from("after"))).status, "acked");
+  assert.equal(server.hellos, 2);
+});
+
 test("a server with a different key is refused until it is forgotten", async (t) => {
   const { client, server } = await setup(t, (p, reply) => reply(), { trustedKey: Buffer.alloc(32, 1) });
   for (let i = 0; i < 2; i++) {

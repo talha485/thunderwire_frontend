@@ -42,6 +42,9 @@ const server = new ServerConnection(app.getPath("userData"), {
   onLive: (event) => {
     for (const win of BrowserWindow.getAllWindows()) win.webContents.send("live:event", event);
   },
+  onPacket: (event) => {
+    for (const win of BrowserWindow.getAllWindows()) win.webContents.send("ucp:packet", event);
+  },
 });
 
 ipcMain.handle("api:request", (_event, request) => server.api.request(request));
