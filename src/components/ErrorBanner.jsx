@@ -10,7 +10,7 @@ function ErrorBanner({ message }) {
         borderRadius: "8px",
         backgroundColor: "rgba(239,68,68,0.12)",
         border: "1px solid rgba(239,68,68,0.5)",
-        color: "#fca5a5",
+        color: "var(--error-text)",
         fontSize: "13px",
       }}
     >

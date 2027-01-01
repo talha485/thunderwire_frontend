@@ -360,7 +360,7 @@ function MessageBubble({ msg, isMe, onRetry }) {
     padding: "12px 16px",
     borderRadius: isMe ? "18px 18px 4px 18px" : "18px 18px 18px 4px",
     backgroundColor: isMe ? "var(--orange)" : "var(--bg-card)",
-    color: "var(--text-white)",
+    color: isMe ? "white" : "var(--text-white)",
     fontSize: "14px",
     lineHeight: "1.5",
     border: isMe ? "none" : "1px solid var(--border-color)",
@@ -403,7 +403,7 @@ function DeliveryStatus({ msg, onRetry }) {
   if (msg.delivery_status === 0) return <span style={style}>🕓 sending...</span>;
   if (msg.delivery_status === 1) {
     return (
-      <span style={{ ...style, color: "#a3e635" }} title="Stored and acknowledged by the server">
+      <span style={{ ...style, color: "var(--tick)" }} title="Stored and acknowledged by the server">
         ✓✓{msg.attempts > 1 && ` after ${msg.attempts} attempts`}
       </span>
     );

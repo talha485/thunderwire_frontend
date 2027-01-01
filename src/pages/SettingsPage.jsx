@@ -4,6 +4,7 @@ import Avatar from "../components/Avatar";
 import Button from "../components/Button";
 import { getCurrentUser, logout } from "../api";
 import { initialsOf, colorFor } from "../utils";
+import { getTheme, setTheme } from "../theme";
 
 // SettingsPage - Screen 6 - Profile settings
 function SettingsPage({ navigate }) {
@@ -22,12 +23,18 @@ function SettingsPage({ navigate }) {
   };
   // Real values from the UCP client in the Electron main process
   const [ucp, setUcp] = useState(null);
+  const [theme, setThemeState] = useState(getTheme);
   useEffect(() => {
     window.ucp?.getSettings().then(setUcp);
   }, []);
 
   const forgetServer = async () => {
     setUcp(await window.ucp.forgetServer());
+  };
+
+  const changeTheme = (name) => {
+    setTheme(name);
+    setThemeState(name);
   };
 
   const changeLossRate = async (rate) => {
@@ -189,6 +196,19 @@ function SettingsPage({ navigate }) {
           ) : (
             <SettingsTextRow title="UCP" value="Only in the desktop app" isLast={true} />
           )}
+        </SettingsSectionCard>
+
+        <SettingsSectionCard title="APPEARANCE">
+          <SettingsTextRow
+            title="Colors"
+            value={
+              <select aria-label="Colors" value={theme} onChange={(e) => changeTheme(e.target.value)}>
+                <option value="dark">Dark</option>
+                <option value="light">Light</option>
+              </select>
+            }
+            isLast={true}
+          />
         </SettingsSectionCard>
       </div>
     </div>

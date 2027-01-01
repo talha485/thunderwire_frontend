@@ -192,6 +192,7 @@ function RegisterPage({ navigate }) {
                   height: "28px",
                   borderRadius: "50%",
                   backgroundColor: step.color,
+                  color: "white",
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "center",
