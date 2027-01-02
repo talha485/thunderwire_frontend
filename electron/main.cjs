@@ -5,9 +5,10 @@
 // .cjs because package.json has "type": "module" and this file uses require().
 
 const { app, BrowserWindow, desktopCapturer, dialog, ipcMain, Notification, session, shell } = require("electron");
+const fs = require("node:fs/promises");
 const path = require("path");
 const { ServerConnection } = require("./server-connection.cjs");
-const { safeName, writeReceivedFile } = require("./save-file.cjs");
+const { openReceivedFile, safeName, writeReceivedFile } = require("./save-file.cjs");
 
 const DEV_URL = "http://127.0.0.1:5173"; // must match vite.config.js server.host/port
 
@@ -79,6 +80,15 @@ ipcMain.handle("desktop:save-file", async (event, { name, bytes }) => {
     return { saved: true };
   } catch (err) {
     return { error: `Cannot save the file: ${err.message}` };
+  }
+});
+
+const openedFiles = path.join(app.getPath("userData"), "opened-files");
+ipcMain.handle("desktop:open-file", async (_event, file) => {
+  try {
+    return { error: await openReceivedFile(openedFiles, file, (copy) => shell.openPath(copy)) };
+  } catch (err) {
+    return { error: `Cannot open the file: ${err.message}` };
   }
 });
 
@@ -182,6 +192,7 @@ function createWindow() {
 if (app.requestSingleInstanceLock()) {
   app.whenReady().then(() => {
     setUpPermissions();
+    fs.rm(openedFiles, { recursive: true, force: true }).catch(() => {}); // copies from the last time
     createWindow();
   });
   app.on("second-instance", () => {

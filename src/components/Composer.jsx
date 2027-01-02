@@ -103,7 +103,7 @@ function Composer({ name, draft, onDraft, mode, onCancelMode, onSend, onFiles, o
               placeholder={`Message ${name}...`}
               onChange={(e) => {
                 write(e.target.value);
-                if (e.target.value && !mode?.edit) onTyping();
+                if (!mode?.edit) onTyping(Boolean(e.target.value.trim()));
               }}
               onKeyDown={handleKeyDown}
               onPaste={(e) => {

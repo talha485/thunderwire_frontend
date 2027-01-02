@@ -22,6 +22,7 @@ contextBridge.exposeInMainWorld("live", {
 contextBridge.exposeInMainWorld("desktop", {
   notify: (message) => ipcRenderer.invoke("desktop:notify", message),
   saveFile: (file) => ipcRenderer.invoke("desktop:save-file", file), // { name, bytes }, asks where
+  openFile: (file) => ipcRenderer.invoke("desktop:open-file", file), // { id, name, bytes }
   onOpenChat: listen("desktop:open-chat"), // the chat whose notification was clicked
   screens: () => ipcRenderer.invoke("desktop:screens"),
   chooseScreen: (id) => ipcRenderer.invoke("desktop:choose-screen", id),

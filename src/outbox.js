@@ -3,16 +3,23 @@
 // A message that never reached the server exists only here, so the chat screen
 // shows server history + outbox. Once a message appears in the history, the
 // server's copy wins: if only the ACKs were lost, "failed" becomes delivered.
+//
+// A message without an answer waits here and is sent again by itself, always with
+// the same msg_id, so the server cannot store it twice. See resendWaiting().
 import { useSyncExternalStore } from "react";
+import { getToken } from "./api.js";
 
 const PENDING = 0;
 const ACKED = 1;
 const FAILED = 2;
+const UNAUTHORIZED = 2; // an error code of UCP
 // Must match MAX_TEXT_BYTES in electron/ucp/message.cjs
 export const MAX_TEXT_BYTES = 1102;
 
 // Undelivered messages are also saved, so closing the app cannot lose one silently.
 const STORAGE_KEY = "tw_outbox";
+const FIRST_RESEND_MS = 3_000;
+const RESEND_MS = 15_000; // afterwards; usually sooner, see connectionBack()
 
 let items = load(); // replaced on every change, never modified in place
 const listeners = new Set();
@@ -25,7 +32,9 @@ function load() {
     return saved.map((m) => ({
       ...m,
       chat: m.chat ?? `u${m.recipient.id}`, // saved by version 1.0
-      ...(m.delivery_status !== FAILED && { delivery_status: FAILED, error: "Not confirmed before the app was closed" }),
+      ...(m.delivery_status !== FAILED && {
+        delivery_status: FAILED, waiting: true, error: "Not confirmed before the app was closed",
+      }),
     }));
   } catch {
     return [];
@@ -82,7 +91,8 @@ export function retryMessage(msgId, token) {
 }
 
 async function transmit({ msg_id: msgId, chat, content, attachment, reply_to: replyTo }, token) {
-  update(msgId, { delivery_status: PENDING, error: "" });
+  const startedAfter = backCount;
+  update(msgId, { delivery_status: PENDING, waiting: false, error: "" });
   const result = window.ucp
     ? await window.ucp.send({ msgId, token, chat, text: content, fileId: attachment?.id, replyTo: replyTo?.msg_id })
     : { status: "error", attempts: 0, error: "Open the desktop app to send messages" };
@@ -90,8 +100,68 @@ async function transmit({ msg_id: msgId, chat, content, attachment, reply_to: re
     delivery_status: result.status === "acked" ? ACKED : FAILED,
     attempts: result.attempts,
     error: result.error,
+    // Without an answer it is sent again later, and after signing in again too.
+    // What the server refused would only be refused again.
+    waiting: result.status === "failed" || result.errorCode === UNAUTHORIZED,
   });
+  if (result.status === "acked") resendWaiting(); // the connection works, so the others can go too
+  else planResend(startedAfter !== backCount ? 0 : resending ? RESEND_MS : FIRST_RESEND_MS);
   return result;
+}
+
+// ---- sending again without a click --------------------------------------------
+
+let account = null; // { id, onSessionOver } of the user who is signed in
+let resending = false;
+let timer = null;
+let backCount = 0; // how often the connection came back
+
+// Only messages of this account: the outbox stays when another user signs in.
+const canResend = (m) => m.waiting && m.delivery_status === FAILED && !m.stored && m.sender.id === account?.id;
+
+export function startResending(id, onSessionOver) {
+  stopResending();
+  account = { id, onSessionOver };
+  planResend(0);
+}
+
+export function stopResending() {
+  account = null;
+  clearTimeout(timer);
+  timer = null;
+}
+
+// The server can probably be reached again: do not wait for the timer.
+export function connectionBack() {
+  backCount++;
+  resendWaiting();
+}
+
+function planResend(delay) {
+  if (!items.some(canResend) || (timer && delay)) return;
+  clearTimeout(timer);
+  timer = setTimeout(() => {
+    timer = null;
+    resendWaiting();
+  }, delay);
+}
+
+// Oldest first and one at a time. The first one without an answer ends the round:
+// while there is no connection, one message is enough to find out.
+async function resendWaiting() {
+  if (resending || !account) return;
+  resending = true;
+  const mine = account;
+  const tried = new Set();
+  let next;
+  while (account === mine && (next = items.find((m) => canResend(m) && !tried.has(m.msg_id)))) {
+    tried.add(next.msg_id);
+    const result = await transmit(next, getToken());
+    if (result.errorCode === UNAUTHORIZED && account === mine) mine.onSessionOver();
+    if (result.status === "failed" || result.errorCode === UNAUTHORIZED) break;
+  }
+  resending = false;
+  planResend(RESEND_MS);
 }
 
 // Remember which messages the server has, so they do not reappear at the end

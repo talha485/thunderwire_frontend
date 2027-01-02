@@ -6,7 +6,7 @@
 // connection, everything is fetched again.
 import { useSyncExternalStore } from "react";
 import { getCurrentUser, getHistory, getOverview, getToken, markRead, onSessionOver } from "./api.js";
-import { confirmStored } from "./outbox.js";
+import { confirmStored, discardMessage } from "./outbox.js";
 
 const POLL_MS = 30_000;
 const POLL_OFFLINE_MS = 3_000;
@@ -106,7 +106,10 @@ export function refresh() {
     if (run !== stopAll) return;
     // What was just read here may still be unread in this answer.
     const read = (kind) => (x) => (x.unread && x.last_id <= (reading[`${kind}${x.id}`] ?? 0) ? { ...x, unread: 0 } : x);
-    set({ ...overview, users: overview.users.map(read("u")), groups: overview.groups.map(read("g")), loaded: true, error: "" });
+    // "Seen" only grows: an event may have been faster than this answer.
+    const seenBefore = new Map(state.users.map((u) => [u.id, u.seen]));
+    const users = overview.users.map(read("u")).map((u) => ({ ...u, seen: Math.max(u.seen, seenBefore.get(u.id) ?? 0) }));
+    set({ ...overview, users, groups: overview.groups.map(read("g")), loaded: true, error: "" });
     if (!state.active) return;
     const open = findChat(state, state.active);
     if (!open) set({ active: null }); // left the group
@@ -251,22 +254,40 @@ export function handleEvent(event) {
       else set({ chats: { ...state.chats, [chat]: { messages: updateQuotes(messages, [event.message]), hasOlder } } });
     }
     if (event.new) {
-      const { [event.message.sender.username]: _, ...others } = state.typing[chat] ?? {};
-      set({ typing: { ...state.typing, [chat]: others } });
+      stoppedTyping(chat, event.message.sender.username);
       notify(chat, event.message);
       if (chat === state.active) readActive();
     }
     refresh();
+  } else if (event.type === "hidden") {
+    removeMessage(event.id, event.msg_id);
+    refresh();
+  } else if (event.type === "typing" && event.stopped) {
+    stoppedTyping(event.chat, event.username);
   } else if (event.type === "typing") {
     set({ typing: { ...state.typing, [event.chat]: { ...state.typing[event.chat], [event.username]: Date.now() } } });
     setTimeout(() => set({}), TYPING_MS + 100); // shows that it is over
   } else if (event.type === "seen") {
     change(event.chat, ({ seen }) => ({ seen: Math.max(seen, event.message_id) }));
   } else if (event.type === "presence") {
+    if (refreshing) again = true; // that answer may be older than this event
     change(`u${event.user_id}`, { online: event.online, ...(event.last_seen && { last_seen: event.last_seen }) });
   } else if (event.type === "signal") {
     signalListeners.forEach((listener) => listener(event));
   }
+}
+
+// "Delete for me": gone from this screen, in whichever chat it was.
+export function removeMessage(id, msgId) {
+  const chats = Object.entries(state.chats).map(([chat, { messages, hasOlder }]) =>
+    [chat, { messages: messages.filter((m) => m.id !== id), hasOlder }]);
+  set({ chats: Object.fromEntries(chats) });
+  discardMessage(msgId);
+}
+
+function stoppedTyping(chat, username) {
+  const { [username]: _, ...others } = state.typing[chat] ?? {};
+  set({ typing: { ...state.typing, [chat]: others } });
 }
 
 export function typingNames(chat) {

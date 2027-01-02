@@ -3,9 +3,10 @@ import Logo from "../components/Logo";
 import Avatar from "../components/Avatar";
 import Button from "../components/Button";
 import ServerAddress from "../components/ServerAddress";
-import { changePassword, clearSession, getCurrentUser, getToken, logout, setPhoto, setStatus } from "../api";
+import { changeEmail, changePassword, clearSession, getCurrentUser, getToken, logout, setPhoto, setStatus } from "../api";
 import { hangUp } from "../call";
 import { makePhoto } from "../files";
+import { connectionBack } from "../outbox";
 import { refresh, useStore } from "../store";
 import { getTheme, setTheme } from "../theme";
 
@@ -52,6 +53,7 @@ function SettingsPage({ navigate }) {
 
   const changeLossRate = async (rate) => {
     setUcp(await window.ucp.setLossRate(rate));
+    if (rate < 1) connectionBack();
   };
 
   const pageStyle = {
@@ -150,6 +152,7 @@ function SettingsPage({ navigate }) {
 
         <ProfileSection me={me} loaded={store.loaded} />
         <PasswordSection />
+        {store.loaded && <EmailSection email={store.me?.email} />}
 
         {/* PROTOCOL section */}
         <SettingsSectionCard title="PROTOCOL (UCP)">
@@ -335,6 +338,44 @@ function PasswordSection() {
             {field("Current password", oldPassword, setOldPassword)}
             {field("New password", newPassword, setNewPassword)}
             <button className="link-button" disabled={!oldPassword || !newPassword} onClick={save}>Save</button>
+          </span>
+        }
+        isLast={true}
+      />
+      {note && <p className="hint" role="status" style={{ padding: "0 22px 14px" }}>{note}</p>}
+    </SettingsSectionCard>
+  );
+}
+
+// EmailSection - where the code for a forgotten password goes
+function EmailSection({ email }) {
+  const [address, setAddress] = useState("");
+  const [password, setPassword] = useState("");
+  const [note, setNote] = useState("");
+
+  const save = async () => {
+    setNote("");
+    try {
+      await changeEmail(address.trim(), password);
+      setAddress("");
+      setPassword("");
+      setNote("Email saved");
+      await refresh();
+    } catch (err) {
+      setNote(err.message);
+    }
+  };
+
+  return (
+    <SettingsSectionCard title="EMAIL">
+      <SettingsTextRow title="Email for password reset" value={email || "None yet"} />
+      <SettingsTextRow
+        title="Change email"
+        value={
+          <span style={{ display: "flex", gap: "10px", alignItems: "center" }}>
+            <input className="text-input" type="email" placeholder="New email" aria-label="New email" value={address} onChange={(e) => setAddress(e.target.value)} style={{ width: "190px" }} />
+            <input className="text-input" type="password" placeholder="Current password" aria-label="Password for the new email" value={password} onChange={(e) => setPassword(e.target.value)} style={{ width: "190px" }} />
+            <button className="link-button" aria-label="Save email" disabled={!address.trim() || !password} onClick={save}>Save</button>
           </span>
         }
         isLast={true}

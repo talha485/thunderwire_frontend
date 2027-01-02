@@ -88,8 +88,18 @@ function extractError(data, status) {
 
 // ---- endpoints -----------------------------------------------------------
 
-export async function register(username, password) {
-  return request("/register/", { method: "POST", body: { username, password }, auth: false });
+export async function register(username, email, password) {
+  return request("/register/", { method: "POST", body: { username, email, password }, auth: false });
+}
+
+// Step 1: the server emails a 6-digit code. It does not say whether the account exists.
+export async function forgotPassword(email) {
+  return request("/password/forgot/", { method: "POST", body: { email }, auth: false });
+}
+
+// Step 2: the code and a new password.
+export async function resetPassword(email, code, newPassword) {
+  return request("/password/reset/", { method: "POST", body: { email, code, new_password: newPassword }, auth: false });
 }
 
 export async function login(username, password) {
@@ -108,6 +118,10 @@ export async function logout() {
 
 export async function changePassword(oldPassword, newPassword) {
   return request("/password/", { method: "POST", body: { old_password: oldPassword, new_password: newPassword } });
+}
+
+export async function changeEmail(email, password) {
+  return request("/email/", { method: "POST", body: { email, password } });
 }
 
 // chat is always "u5" (direct messages with user 5) or "g3" (group 3).
@@ -131,6 +145,12 @@ export async function editMessage(msgId, content) {
   return request(`/messages/${msgId}/`, { method: "PATCH", body: { content } });
 }
 
+// Delete for me: the others keep it.
+export async function hideMessage(msgId) {
+  return request(`/messages/${msgId}/hide/`, { method: "POST" });
+}
+
+// Delete for everyone.
 export async function deleteMessage(msgId) {
   return request(`/messages/${msgId}/`, { method: "DELETE" });
 }
@@ -144,8 +164,8 @@ export async function markRead(chat, messageId) {
   return request("/read/", { method: "POST", body: { chat, message_id: messageId } });
 }
 
-export async function sendTyping(chat) {
-  return request("/typing/", { method: "POST", body: { chat } });
+export async function sendTyping(chat, stopped) {
+  return request("/typing/", { method: "POST", body: { chat, stopped } });
 }
 
 export async function createGroup(name, isPublic, memberIds) {

@@ -126,6 +126,9 @@ function LoginPage({ navigate }) {
               onChange={(e) => setPassword(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && handleSubmit()}
             />
+            <button className="link-button" style={{ alignSelf: "flex-end" }} onClick={() => navigate("forgot")}>
+              Forgot password?
+            </button>
           </div>
 
           {/* Sign In button */}

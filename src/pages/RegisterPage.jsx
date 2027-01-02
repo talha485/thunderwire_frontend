@@ -9,6 +9,7 @@ import { register, login } from "../api";
 // RegisterPage - Screen 3 - Create new account
 function RegisterPage({ navigate }) {
   const [username, setUsername] = useState("");
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [error, setError] = useState("");
@@ -20,13 +21,14 @@ function RegisterPage({ navigate }) {
     const name = username.trim();
     if (!name) return setError("Username is required");
     if (!/^[\w.@+-]+$/.test(name)) return setError("Username may only contain letters, digits and @ . + - _");
+    if (!/^\S+@\S+\.\S+$/.test(email.trim())) return setError("Enter a valid email address");
     if (password.length < 8) return setError("Password must be at least 8 characters");
     if (password !== confirmPassword) return setError("Passwords do not match");
 
     setError("");
     setLoading(true);
     try {
-      await register(name, password);  // POST /api/register/
+      await register(name, email.trim(), password);  // POST /api/register/
       try {
         await login(name, password);   // POST /api/login/ -> token stored
       } catch {
@@ -96,6 +98,14 @@ function RegisterPage({ navigate }) {
             autoFocus
           />
 
+          <InputField
+            label="EMAIL"
+            type="email"
+            placeholder="you@example.com"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+          />
+
           {/* Password fields side by side */}
           <div style={{ display: "flex", gap: "12px" }}>
             <InputField
@@ -156,7 +166,7 @@ function RegisterPage({ navigate }) {
             {
               num: 1,
               title: "Create your account",
-              desc: "Pick a username and a password",
+              desc: "Username, email and a password",
               active: true,
               color: "#22c55e",
             },

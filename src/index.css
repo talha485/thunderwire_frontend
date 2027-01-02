@@ -142,13 +142,71 @@ button, input, textarea {
 .message {
   position: relative;
 }
-.message .actions {
+.message .actions { /* above the corner of the bubble, so it takes no room beside it */
+  position: absolute;
+  top: -15px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
   opacity: 0;
+  pointer-events: none;
+}
+.message .actions .icon-button {
+  padding: 5px 6px;
 }
 .message:hover .actions,
 .message:focus-within .actions,
 .message .actions.open {
   opacity: 1;
+  pointer-events: auto;
+}
+.menu {
+  position: fixed;
+  z-index: 20;
+  min-width: 170px;
+  padding: 5px;
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+.menu button {
+  display: block;
+  width: 100%;
+  padding: 8px 12px;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: var(--text-white);
+  cursor: pointer;
+  font-size: 13px;
+  text-align: left;
+}
+.menu button:hover {
+  background-color: var(--bg-hover);
+}
+.typing {
+  color: var(--orange);
+}
+.typing i { /* the three moving dots */
+  display: inline-block;
+  font-style: normal;
+  font-weight: 700;
+  animation: dot 1.2s infinite;
+}
+.typing i:nth-of-type(2) { animation-delay: 0.15s; }
+.typing i:nth-of-type(3) { animation-delay: 0.3s; }
+@keyframes dot {
+  0%, 60%, 100% { transform: none; opacity: 0.5; }
+  30% { transform: translateY(-4px); opacity: 1; }
+}
+textarea::placeholder {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .message.found {
   animation: found 2.5s ease-out;

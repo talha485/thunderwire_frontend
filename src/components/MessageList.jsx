@@ -3,8 +3,9 @@ import Attachment from "./Attachment";
 import Avatar from "./Avatar";
 import EmojiPicker, { QUICK } from "./EmojiPicker";
 import { IconButton } from "./Icon";
-import { deleteMessage, react } from "../api";
-import { jumpDone, loadOlder, openMessage } from "../store";
+import MessageMenu from "./MessageMenu";
+import { deleteMessage, hideMessage, react } from "../api";
+import { jumpDone, loadOlder, openMessage, refresh, removeMessage } from "../store";
 import { formatDay, formatTime, splitLinks } from "../utils";
 
 // MessageList - the scrollable messages of one chat. It follows the newest message,
@@ -37,9 +38,12 @@ function MessageList({ chat, messages, hasOlder, jump, me, onReply, onEdit, onRe
     before.current = { firstId, height: list.scrollHeight };
   });
 
+  const newest = useRef(0);
   useEffect(() => {
+    const isNew = last && !(last.id <= newest.current); // not if the last one was deleted for me
+    newest.current = Math.max(newest.current, last?.id ?? 0);
     if (following.current || (last?.sender.id === me.id && !last.id)) jumpDown(); // !last.id: I just sent it
-    else if (last) setHasNew(true);
+    else if (isNew) setHasNew(true);
   }, [last?.msg_id]);
 
   // Ticks and errors can make the list a little longer.
@@ -86,7 +90,7 @@ function MessageList({ chat, messages, hasOlder, jump, me, onReply, onEdit, onRe
           ↓ New message
         </button>
       )}
-      <div ref={listRef} onScroll={handleScroll} style={{ flex: 1, overflowY: "auto", padding: "12px 20px 16px" }}>
+      <div ref={listRef} onScroll={handleScroll} style={{ flex: 1, minWidth: 0, overflowX: "hidden", overflowY: "auto", padding: "12px 20px 16px" }}>
         {hasOlder && (
           <p style={{ textAlign: "center" }}>
             <button className="link-button" onClick={() => loadOlder(chat.key)} style={{ color: "var(--text-gray)" }}>
@@ -141,7 +145,7 @@ function CallLine({ msg, isMe }) {
 // (from the outbox; it has no id yet).
 function Message({ msg, me, chat, found, seen, onReply, onEdit, onRetry, onDiscard, onError }) {
   const [picking, setPicking] = useState(false);
-  const [asking, setAsking] = useState(false); // delete needs a second click
+  const [menuAt, setMenuAt] = useState(null); // where the menu is open
   const isMe = msg.sender.id === me.id;
   const stored = msg.id !== undefined;
   const deleted = Boolean(msg.deleted_at);
@@ -151,6 +155,19 @@ function Message({ msg, me, chat, found, seen, onReply, onEdit, onRetry, onDisca
     setPicking(false);
     run(react(msg.msg_id, emoji));
   };
+
+  const hide = async () => {
+    await hideMessage(msg.msg_id);
+    removeMessage(msg.id, msg.msg_id);
+    refresh();
+  };
+  const choices = [
+    !deleted && { label: "Reply", action: () => onReply(msg) },
+    !deleted && !msg.attachment && { label: "Copy text", action: () => run(navigator.clipboard.writeText(msg.content)) },
+    !deleted && isMe && !msg.attachment && { label: "Edit", action: () => onEdit(msg) },
+    { label: "Delete for me", action: () => run(hide()), danger: true },
+    !deleted && isMe && { label: "Delete for everyone", action: () => run(deleteMessage(msg.msg_id)), danger: true },
+  ].filter(Boolean);
 
   const bubbleStyle = {
     maxWidth: "100%",
@@ -170,7 +187,11 @@ function Message({ msg, me, chat, found, seen, onReply, onEdit, onRetry, onDisca
     <div
       data-id={msg.id}
       className={`message${found ? " found" : ""}`}
-      onMouseLeave={() => setAsking(false)}
+      onContextMenu={(e) => {
+        if (!stored) return;
+        e.preventDefault();
+        setMenuAt({ x: e.clientX, y: e.clientY });
+      }}
       style={{ display: "flex", flexDirection: isMe ? "row-reverse" : "row", gap: "10px", padding: "5px 6px", borderRadius: "10px" }}
     >
       {!isMe && (
@@ -178,7 +199,7 @@ function Message({ msg, me, chat, found, seen, onReply, onEdit, onRetry, onDisca
           <Avatar user={chat.user ?? msg.sender} size={34} />
         </div>
       )}
-      <div style={{ maxWidth: "62%", minWidth: 0, display: "flex", flexDirection: "column", alignItems: isMe ? "flex-end" : "flex-start" }}>
+      <div style={{ maxWidth: "75%", minWidth: 0, display: "flex", flexDirection: "column", alignItems: isMe ? "flex-end" : "flex-start" }}>
         {chat.group && !isMe && (
           <div style={{ fontSize: "12px", fontWeight: "600", color: "var(--text-light)", margin: "0 4px 3px" }}>{msg.sender.username}</div>
         )}
@@ -196,17 +217,20 @@ function Message({ msg, me, chat, found, seen, onReply, onEdit, onRetry, onDisca
         </div>
       </div>
 
-      {stored && !deleted && (
-        <div className={`actions${picking ? " open" : ""}`} style={{ position: "relative", display: "flex", alignItems: "center", alignSelf: "center" }}>
-          <IconButton name="smile" label="React" size={16} onClick={() => setPicking(!picking)} />
-          <IconButton name="reply" label="Reply" size={16} onClick={() => onReply(msg)} />
-          {isMe && !msg.attachment && <IconButton name="edit" label="Edit" size={16} onClick={() => onEdit(msg)} />}
-          {isMe && !asking && <IconButton name="trash" label="Delete" size={16} onClick={() => setAsking(true)} />}
-          {asking && (
-            <button className="link-button" style={{ color: "var(--red)", padding: "0 6px" }} onClick={() => run(deleteMessage(msg.msg_id))}>
-              Delete for everyone?
-            </button>
-          )}
+      {stored && (
+        <div className={`actions${picking || menuAt ? " open" : ""}`} style={{ [isMe ? "right" : "left"]: isMe ? "6px" : "50px" }}>
+          {!deleted && <IconButton name="smile" label="React" size={15} onClick={() => setPicking(!picking)} />}
+          {!deleted && <IconButton name="reply" label="Reply" size={15} onClick={() => onReply(msg)} />}
+          <IconButton
+            name="more"
+            label="More: edit, copy, delete"
+            size={15}
+            onClick={(e) => {
+              const { left, bottom } = e.currentTarget.getBoundingClientRect();
+              setMenuAt({ x: left, y: bottom + 4 });
+            }}
+          />
+          {menuAt && <MessageMenu at={menuAt} items={choices} onClose={() => setMenuAt(null)} />}
           {picking && <ReactionPicker onPick={pick} onClose={() => setPicking(false)} right={isMe} />}
         </div>
       )}
@@ -298,7 +322,7 @@ function DeliveryStatus({ msg, seen, onRetry, onDiscard }) {
   }
   return (
     <span style={{ ...style, color: "var(--red)" }}>
-      ⚠ {msg.error || "Not delivered"}{" "}
+      ⚠ {msg.error || "Not delivered"}{msg.waiting && ", will be sent automatically"}{" "}
       <button className="link-button" onClick={() => onRetry(msg.msg_id)} style={{ color: "var(--orange)", fontSize: "11px" }}>Retry</button>
       {" · "}
       <button className="link-button" onClick={() => onDiscard(msg.msg_id)} style={{ color: "var(--text-gray)", fontSize: "11px" }}>Remove</button>

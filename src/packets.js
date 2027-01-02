@@ -57,7 +57,7 @@ export function addPacket(state, { name, type, msgId, attempt, direction }, now)
       addStep(hello, "bad", "no answer from the server", "failed");
       open("DATA");
     }
-    addStep(mine, "bad", name === "failed" ? "gave up, Retry is possible" : "refused by the server", "failed");
+    addStep(mine, "bad", name === "failed" ? "no answer, gave up for now" : "refused by the server", "failed");
     return { ...state, entries, failed: state.failed + 1 };
   }
   return state;

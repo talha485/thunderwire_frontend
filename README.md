@@ -15,7 +15,7 @@ Calls need both computers in the same network. Group calls are not included.
 ## Use
 
 1. Start the servers with `start-server.bat` in the backend.
-2. Install `ThunderWire-Setup-1.2.0.exe` and open ThunderWire.
+2. Install `ThunderWire-Setup-1.4.0.exe` and open ThunderWire.
 3. On another computer, choose **Change** under the sign-in form and enter the server address
    that the HTTPS server window shows.
 

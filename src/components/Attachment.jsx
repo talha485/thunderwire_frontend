@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { fileUrl, formatSize, isSmall, kindOf, saveFile } from "../files";
+import { fileUrl, formatSize, isSmall, kindOf, openFile, saveFile } from "../files";
 
 // A recorded voice message does not say how long it is until the browser has
 // looked at its end. Without this, the player shows no length.
@@ -55,6 +55,15 @@ function Attachment({ file }) {
       setNote(err.message);
     }
   };
+  const openOutside = async () => {
+    setNote("Opening...");
+    try {
+      await openFile(file);
+      setNote("");
+    } catch (err) {
+      setNote(err.message);
+    }
+  };
   const failed = () => {
     setBroken(true);
     setNote("This file cannot be shown here");
@@ -83,7 +92,7 @@ function Attachment({ file }) {
         </div>
       )}
       {shown && kind === "video" && (
-        <div style={{ height: "220px", minWidth: "260px", marginBottom: "8px" }}>
+        <div style={{ height: "220px", minWidth: "min(260px, 100%)", marginBottom: "8px" }}>
           {url && <video controls autoPlay src={url} onError={failed} style={{ height: "100%", maxWidth: "100%", borderRadius: "8px" }} />}
         </div>
       )}
@@ -92,13 +101,16 @@ function Attachment({ file }) {
         <div style={{ minWidth: 0, flex: 1 }}>
           <div className="truncate" title={file.name} style={{ fontWeight: "600", fontSize: "13px" }}>{file.name}</div>
           <div style={{ fontSize: "11px", opacity: 0.85 }}>{formatSize(file.size)}{note && ` · ${note}`}</div>
+          <div style={{ display: "flex", gap: "12px", marginTop: "3px" }}>
+            {kind !== "other" && !wanted && !broken && (
+              <button className="link-button" onClick={() => { setNote(""); setWanted(true); }}>
+                {kind === "image" ? "Show" : "Play"}
+              </button>
+            )}
+            {kind === "other" && window.desktop && <button className="link-button" onClick={openOutside}>Open</button>}
+            <button className="link-button" onClick={save}>Save</button>
+          </div>
         </div>
-        {kind !== "other" && !wanted && !broken && (
-          <button className="link-button" onClick={() => { setNote(""); setWanted(true); }}>
-            {kind === "image" ? "Show" : "Play"}
-          </button>
-        )}
-        <button className="link-button" onClick={save}>Save</button>
       </div>
 
       {open && (

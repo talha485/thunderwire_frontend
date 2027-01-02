@@ -91,3 +91,58 @@ test("undelivered messages survive a restart, delivered ones are not kept", asyn
   assert.equal((await start(5)).getOutbox().length, 0);
   delete globalThis.localStorage;
 });
+
+test("a message without an answer is sent again by itself, in order and only by its own account", async () => {
+  const values = new Map([["tw_token", "fresh"]]);
+  globalThis.localStorage = { getItem: (k) => values.get(k) ?? null, setItem: (k, v) => values.set(k, v) };
+  const box = await import("./outbox.js?resend=1");
+  const until = async (done) => {
+    for (let i = 0; i < 200 && !done(); i++) await new Promise((r) => setTimeout(r, 5));
+    assert.ok(done());
+  };
+  const sent = [];
+  let answer = () => ({ status: "failed", attempts: 4 });
+  globalThis.window = { ucp: { send: async (m) => (sent.push(m), answer(m)) } };
+  const send = (text, user = me) => box.sendMessage({ me: user, chat: "u2", text, token: "old" });
+  const status = () => box.getOutbox().map((m) => m.delivery_status);
+
+  box.startResending(me.id, () => assert.fail("still signed in"));
+  await send("one");
+  await send("two");
+  await send("from another account", { id: 9, username: "eve" });
+  answer = ({ text }) => text === "bad" && { status: "rejected", attempts: 1, errorCode: 4, error: "no" };
+  await send("bad"); // refused: never sent again by itself
+  const first = sent.splice(0);
+
+  answer = () => ({ status: "failed", attempts: 4 });
+  box.connectionBack(); // still no connection: one try is enough to find out
+  await until(() => sent.length === 1);
+  await new Promise((r) => setTimeout(r, 30));
+  assert.deepEqual(sent.splice(0).map((m) => m.text), ["one"]);
+
+  answer = () => ({ status: "acked", attempts: 1 });
+  box.connectionBack();
+  await until(() => sent.length === 2);
+  await new Promise((r) => setTimeout(r, 30));
+  assert.deepEqual(sent.map((m) => [m.text, m.token, m.msgId]), [["one", "fresh", first[0].msgId], ["two", "fresh", first[1].msgId]]);
+  assert.deepEqual(status(), [1, 1, 2, 2]);
+
+  // The connection comes back while the last try is still waiting for its answer.
+  sent.length = 0;
+  let giveUp;
+  answer = () => new Promise((resolve) => (giveUp = resolve));
+  const sending = send("three");
+  box.connectionBack();
+  answer = () => ({ status: "acked", attempts: 1 });
+  giveUp({ status: "failed", attempts: 4 });
+  await sending;
+  await until(() => status().at(-1) === 1);
+
+  box.stopResending();
+  box.connectionBack();
+  box.startResending(9, () => {});
+  await until(() => status()[2] === 1);
+  assert.equal(sent.at(-1).text, "from another account");
+  box.stopResending();
+  delete globalThis.localStorage;
+});

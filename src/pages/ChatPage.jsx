@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import Avatar from "../components/Avatar";
 import Composer from "../components/Composer";
 import ErrorBanner from "../components/ErrorBanner";
@@ -7,14 +7,15 @@ import { IconButton } from "../components/Icon";
 import MessageList from "../components/MessageList";
 import PacketPanel from "../components/PacketPanel";
 import Sidebar from "../components/Sidebar";
-import { clearSession, editMessage, getCurrentUser, getToken, sendTyping } from "../api";
+import Typing from "../components/Typing";
+import { clearSession, editMessage, getCurrentUser, getToken } from "../api";
 import { startCall, useCall } from "../call";
 import { discardMessage, mergeMessages, retryMessage, sendMessage, textTooLong, useOutbox } from "../outbox";
 import { findChat, typingNames, useStore } from "../store";
+import { stopTyping, typing } from "../typing";
 import { dropUploads, retryUploads, sendFiles, useUploads } from "../uploads";
 import { presenceText } from "../utils";
 
-const TYPING_EVERY_MS = 3000;
 const PACKETS_KEY = "tw_packets"; // the packet screen stays open or closed
 
 let drafts = {}; // chat -> text that was not sent yet; not in the page, so it survives a visit to Settings
@@ -32,7 +33,6 @@ function ChatPage({ navigate }) {
   const [problem, setProblem] = useState("");
   const uploads = useUploads();
   const [dialog, setDialog] = useState(""); // "new" or "members"
-  const typedAt = useRef(0);
   const [packets, setPackets] = useState(() => Boolean(window.ucp) && localStorage.getItem(PACKETS_KEY) === "1");
   const showPackets = (show) => {
     setPackets(show);
@@ -43,7 +43,7 @@ function ChatPage({ navigate }) {
   useEffect(() => {
     setMode(null);
     setProblem("");
-    typedAt.current = 0;
+    return stopTyping;
   }, [store.active]);
 
   // The bubble shows every other outcome; only a dead session needs more.
@@ -73,7 +73,7 @@ function ChatPage({ navigate }) {
     }
     trackSend((token) => sendMessage({ me, chat: chat.key, text, replyTo: mode?.reply, token }));
     setMode(null);
-    typedAt.current = 0;
+    stopTyping();
     return true;
   };
 
@@ -88,12 +88,6 @@ function ChatPage({ navigate }) {
   const dropFiles = (e) => {
     e.preventDefault();
     if (e.type === "drop" && e.dataTransfer.files.length) handleFiles([...e.dataTransfer.files]);
-  };
-
-  const handleTyping = () => {
-    if (Date.now() - typedAt.current < TYPING_EVERY_MS) return;
-    typedAt.current = Date.now();
-    sendTyping(chat.key).catch(() => {}); // not important
   };
 
   const loaded = chat && store.chats[chat.key];
@@ -148,7 +142,7 @@ function ChatPage({ navigate }) {
               onCancelMode={() => setMode(null)}
               onSend={handleSend}
               onFiles={handleFiles}
-              onTyping={handleTyping}
+              onTyping={(hasText) => (hasText ? typing(chat.key) : stopTyping())}
               onError={setProblem}
               uploading={uploads.sending}
             />
@@ -175,7 +169,7 @@ function ChatHeader({ chat, onMembers, onPackets }) {
   const typing = chat ? typingNames(chat.key) : [];
 
   const details = () => {
-    if (typing.length) return chat.group ? `${typing.join(", ")} typing...` : "typing...";
+    if (typing.length) return <Typing names={chat.group ? typing : []} />;
     if (chat.group) return `${chat.group.is_public ? "channel" : "private group"}, ${chat.group.members.length} members`;
     return [presenceText(chat.user), chat.user.status].filter(Boolean).join(" · ");
   };

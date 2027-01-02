@@ -3,8 +3,9 @@ import Logo from "./Logo";
 import Avatar from "./Avatar";
 import { IconButton } from "./Icon";
 import { GroupSign } from "./Groups";
+import Typing from "./Typing";
 import { joinGroup, searchMessages } from "../api";
-import { byActivity, chatOf, findChat, openChat, openMessage, refresh, useStore } from "../store";
+import { byActivity, chatOf, findChat, openChat, openMessage, refresh, typingNames, useStore } from "../store";
 import { formatTime } from "../utils";
 
 const SEARCH_DELAY_MS = 300;
@@ -82,7 +83,7 @@ function Sidebar({ me, onSettings, onNewGroup }) {
           <IconButton name="plus" label="New channel or group" size={15} onClick={onNewGroup} style={{ padding: "3px" }} />
         </SectionTitle>
         {joined.map((group) => (
-          <ChatRow key={group.id} name={group.name} unread={group.unread} active={store.active === `g${group.id}`} onClick={() => openChat(`g${group.id}`)}>
+          <ChatRow key={group.id} name={group.name} unread={group.unread} typing={typingNames(`g${group.id}`)} active={store.active === `g${group.id}`} onClick={() => openChat(`g${group.id}`)}>
             <GroupSign isPublic={group.is_public} size={28} />
           </ChatRow>
         ))}
@@ -97,7 +98,7 @@ function Sidebar({ me, onSettings, onNewGroup }) {
           <span style={{ fontWeight: "400" }}>{users.length}</span>
         </SectionTitle>
         {users.map((user) => (
-          <ChatRow key={user.id} name={user.username} unread={user.unread} active={store.active === `u${user.id}`} onClick={() => openChat(`u${user.id}`)}>
+          <ChatRow key={user.id} name={user.username} unread={user.unread} typing={typingNames(`u${user.id}`)} direct active={store.active === `u${user.id}`} onClick={() => openChat(`u${user.id}`)}>
             <Avatar user={user} size={32} online={user.online} />
           </ChatRow>
         ))}
@@ -158,7 +159,7 @@ function SectionTitle({ title, children }) {
   );
 }
 
-function ChatRow({ name, unread, active, muted, action, onClick, children }) {
+function ChatRow({ name, unread, typing = [], direct, active, muted, action, onClick, children }) {
   return (
     <div
       className="row"
@@ -171,17 +172,20 @@ function ChatRow({ name, unread, active, muted, action, onClick, children }) {
       }}
     >
       {children}
-      <span
-        className="truncate"
-        title={name}
-        style={{
-          flex: 1,
-          color: active || unread ? "var(--text-white)" : "var(--text-light)",
-          fontWeight: active || unread ? "600" : "400",
-        }}
-      >
-        {name}
-      </span>
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <span
+          className="truncate"
+          title={name}
+          style={{
+            display: "block",
+            color: active || unread ? "var(--text-white)" : "var(--text-light)",
+            fontWeight: active || unread ? "600" : "400",
+          }}
+        >
+          {name}
+        </span>
+        {typing.length > 0 && <div className="truncate" style={{ fontSize: "11px" }}><Typing names={direct ? [] : typing} /></div>}
+      </div>
       {action && <span style={{ color: "var(--orange)", fontSize: "12px", fontWeight: "600" }}>{action}</span>}
       {unread > 0 && (
         <span

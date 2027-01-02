@@ -56,6 +56,13 @@ export async function saveFile({ id, name }) {
   return saved;
 }
 
+// Opens it with the normal program for this kind of file, without saving it first.
+export async function openFile({ id, name }) {
+  const bytes = await (loaded.get(id) ?? load(id));
+  const { error } = await window.desktop.openFile({ id, name, bytes });
+  if (error) throw new Error(error);
+}
+
 // "2027-01-01 15.04" for the names of voice messages
 export const fileTime = (date = new Date()) => {
   const two = (n) => String(n).padStart(2, "0");

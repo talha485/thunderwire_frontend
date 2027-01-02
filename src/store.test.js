@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { addMessages, byActivity, chatOf, findChat, updateQuotes } from "./store.js";
+import { addMessages, byActivity, chatOf, findChat, getState, handleEvent, refresh, updateQuotes } from "./store.js";
 import { formatDay, formatSeconds, presenceText, splitLinks } from "./utils.js";
 
 test("a message belongs to the other person, or to its group", () => {
@@ -48,4 +48,20 @@ test("a reply shows that the quoted message was changed or deleted", () => {
   const [reply, other] = updateQuotes(list, [{ id: 1, content: "", deleted_at: "2027-01-01" }]);
   assert.deepEqual(reply.reply_to, { id: 1, content: "", sender: { id: 1 }, deleted_at: "2027-01-01" });
   assert.equal(other, list[1]);
+});
+
+test('"Seen" is not lost when an older answer arrives after the event', async () => {
+  const answers = [];
+  globalThis.localStorage = { getItem: () => "t", setItem() {} };
+  globalThis.window = { api: { request: () => new Promise((resolve) => answers.push(resolve)) } };
+  const answer = (seen) => answers.shift()({ status: 200, data: { me: { id: 1 }, users: [{ id: 2, seen, last_id: 9, unread: 0 }], groups: [] } });
+  const first = refresh();
+  answer(3);
+  await first;
+  const second = refresh(); // asked before bob opened the chat
+  handleEvent({ type: "seen", chat: "u2", message_id: 9 });
+  answer(3);
+  await second;
+  assert.equal(getState().users[0].seen, 9);
+  delete globalThis.localStorage;
 });

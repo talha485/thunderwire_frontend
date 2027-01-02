@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { IconButton } from "./Icon";
+import { connectionBack } from "../outbox";
 import { clearPackets, usePackets } from "../packets";
 
 const COLORS = { normal: "var(--text-light)", good: "var(--green)", bad: "var(--red)", again: "var(--orange)" };
@@ -15,7 +16,10 @@ function PacketPanel({ onClose }) {
   useEffect(() => {
     window.ucp.getSettings().then((settings) => setLossRate(settings.lossRate));
   }, []);
-  const changeLossRate = async (rate) => setLossRate((await window.ucp.setLossRate(rate)).lossRate);
+  const changeLossRate = async (rate) => {
+    setLossRate((await window.ucp.setLossRate(rate)).lossRate);
+    if (rate < 1) connectionBack();
+  };
 
   return (
     <aside
